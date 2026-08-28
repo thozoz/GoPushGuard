@@ -11,3 +11,6 @@ docs/*
 # The protected-branch and severity rules are public on purpose — REQ-protected-branch-rule
 # requires the chosen behavior to be documented, and Phase 8 README links to it.
 !docs/severity-rules.md
+# The audit log format, verify command and hardening guarantees are public on purpose —
+# REQ-hash-chain-log and REQ-log-hardening require public documentation, and Phase 8 README links to it.
+!docs/audit-log.md
