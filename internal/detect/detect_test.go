@@ -3,6 +3,7 @@ package detect_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -30,14 +31,14 @@ func TestDetect(t *testing.T) {
 			name:        "git push with remote and branch asks for approval",
 			command:     "git push origin main",
 			wantDec:     hook.DecisionAsk,
-			wantReason:  detect.AskReason,
+			wantReason:  "Push targets protected branch 'main'. Please approve.",
 			wantPattern: "ast:git-push",
 		},
 		{
 			name:        "git push with force flag asks for approval",
 			command:     "git push --force",
 			wantDec:     hook.DecisionAsk,
-			wantReason:  detect.AskReason,
+			wantReason:  "Force push detected. Please approve.",
 			wantPattern: "ast:git-push",
 		},
 		{
@@ -170,7 +171,7 @@ func TestDetect(t *testing.T) {
 			name:        "cd /repo && git -C . push origin main asks for approval",
 			command:     "cd /repo && git -C . push origin main",
 			wantDec:     hook.DecisionAsk,
-			wantReason:  detect.AskReason,
+			wantReason:  "Push targets protected branch 'main'. Please approve.",
 			wantPattern: "ast:git-push",
 		},
 
@@ -257,6 +258,294 @@ func TestDetect(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDetect_Severity(t *testing.T) {
+	createRepoWithHead := func(t *testing.T, headContent string) string {
+		t.Helper()
+		tmp := t.TempDir()
+		gitDir := filepath.Join(tmp, ".git")
+		if err := os.Mkdir(gitDir, 0o755); err != nil {
+			t.Fatalf("Mkdir failed: %v", err)
+		}
+		if headContent != "" {
+			if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte(headContent), 0o644); err != nil {
+				t.Fatalf("WriteFile failed: %v", err)
+			}
+		}
+		return tmp
+	}
+
+	t.Run("force pushes", func(t *testing.T) {
+		tests := []struct {
+			command     string
+			wantDec     string
+			wantPattern string
+			wantSev     string
+			wantRules   []string
+			wantReason  string
+		}{
+			{
+				command:     "git push --force",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleForcePush},
+				wantReason:  "Force push detected. Please approve.",
+			},
+			{
+				command:     "git push -f",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleForcePush},
+				wantReason:  "Force push detected. Please approve.",
+			},
+			{
+				command:     "git push --force-with-lease",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleForcePush},
+				wantReason:  "Force push detected. Please approve.",
+			},
+			{
+				command:     "git push -fu origin main",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleForcePush, detect.RuleProtectedBranch},
+				wantReason:  "Force push targets protected branch 'main'. Please approve.",
+			},
+			{
+				command:     "git push origin +main",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleForcePush, detect.RuleProtectedBranch},
+				wantReason:  "Force push targets protected branch 'main'. Please approve.",
+			},
+			{
+				command:     "git push --force origin feature/x",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleForcePush},
+				wantReason:  "Force push detected. Please approve.",
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.command, func(t *testing.T) {
+				res := detect.Detect(tt.command)
+				if res.Decision != tt.wantDec {
+					t.Errorf("Detect(%q).Decision = %q, want %q", tt.command, res.Decision, tt.wantDec)
+				}
+				if res.MatchedPattern != tt.wantPattern {
+					t.Errorf("Detect(%q).MatchedPattern = %q, want %q", tt.command, res.MatchedPattern, tt.wantPattern)
+				}
+				if res.Severity != tt.wantSev {
+					t.Errorf("Detect(%q).Severity = %q, want %q", tt.command, res.Severity, tt.wantSev)
+				}
+				if !reflect.DeepEqual(res.Rules, tt.wantRules) {
+					t.Errorf("Detect(%q).Rules = %v, want %v", tt.command, res.Rules, tt.wantRules)
+				}
+				if res.Reason != tt.wantReason {
+					t.Errorf("Detect(%q).Reason = %q, want %q", tt.command, res.Reason, tt.wantReason)
+				}
+			})
+		}
+	})
+
+	t.Run("protected branch pushes", func(t *testing.T) {
+		tests := []struct {
+			command     string
+			wantDec     string
+			wantPattern string
+			wantSev     string
+			wantRules   []string
+			wantReason  string
+		}{
+			{
+				command:     "git push origin main",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleProtectedBranch},
+				wantReason:  "Push targets protected branch 'main'. Please approve.",
+			},
+			{
+				command:     "git push origin master",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleProtectedBranch},
+				wantReason:  "Push targets protected branch 'master'. Please approve.",
+			},
+			{
+				command:     "git push origin HEAD:main",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleProtectedBranch},
+				wantReason:  "Push targets protected branch 'main'. Please approve.",
+			},
+			{
+				command:     "git push -u origin main",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleProtectedBranch},
+				wantReason:  "Push targets protected branch 'main'. Please approve.",
+			},
+			{
+				command:     "git push --delete origin main",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleProtectedBranch},
+				wantReason:  "Push targets protected branch 'main'. Please approve.",
+			},
+			{
+				command:     "git push --force origin main",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleForcePush, detect.RuleProtectedBranch},
+				wantReason:  "Force push targets protected branch 'main'. Please approve.",
+			},
+			{
+				command:     "git push --all",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleProtectedBranch},
+				wantReason:  "Push targets a protected branch. Please approve.",
+			},
+			{
+				command:     "git push --mirror",
+				wantDec:     hook.DecisionAsk,
+				wantPattern: "ast:git-push",
+				wantSev:     detect.SeverityHigh,
+				wantRules:   []string{detect.RuleProtectedBranch},
+				wantReason:  "Push targets a protected branch. Please approve.",
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.command, func(t *testing.T) {
+				res := detect.Detect(tt.command)
+				if res.Decision != tt.wantDec {
+					t.Errorf("Detect(%q).Decision = %q, want %q", tt.command, res.Decision, tt.wantDec)
+				}
+				if res.MatchedPattern != tt.wantPattern {
+					t.Errorf("Detect(%q).MatchedPattern = %q, want %q", tt.command, res.MatchedPattern, tt.wantPattern)
+				}
+				if res.Severity != tt.wantSev {
+					t.Errorf("Detect(%q).Severity = %q, want %q", tt.command, res.Severity, tt.wantSev)
+				}
+				if !reflect.DeepEqual(res.Rules, tt.wantRules) {
+					t.Errorf("Detect(%q).Rules = %v, want %v", tt.command, res.Rules, tt.wantRules)
+				}
+				if res.Reason != tt.wantReason {
+					t.Errorf("Detect(%q).Reason = %q, want %q", tt.command, res.Reason, tt.wantReason)
+				}
+			})
+		}
+	})
+
+	t.Run("bare push with repository HEAD resolution", func(t *testing.T) {
+		repoMain := createRepoWithHead(t, "ref: refs/heads/main\n")
+		resMain := detect.DetectIn("git push", detect.Options{Cwd: repoMain})
+		if resMain.Decision != hook.DecisionAsk || resMain.Severity != detect.SeverityHigh || !reflect.DeepEqual(resMain.Rules, []string{detect.RuleProtectedBranch}) {
+			t.Errorf("bare push on main: got dec=%q sev=%q rules=%v", resMain.Decision, resMain.Severity, resMain.Rules)
+		}
+		if resMain.Reason != "Push targets protected branch 'main'. Please approve." {
+			t.Errorf("bare push on main: reason = %q", resMain.Reason)
+		}
+
+		repoFeature := createRepoWithHead(t, "ref: refs/heads/feature/x\n")
+		resFeature := detect.DetectIn("git push", detect.Options{Cwd: repoFeature})
+		if resFeature.Decision != hook.DecisionAsk || resFeature.Severity != detect.SeverityMedium || len(resFeature.Rules) != 0 {
+			t.Errorf("bare push on feature/x: got dec=%q sev=%q rules=%v", resFeature.Decision, resFeature.Severity, resFeature.Rules)
+		}
+		if resFeature.Reason != detect.AskReason {
+			t.Errorf("bare push on feature/x: reason = %q, want %q", resFeature.Reason, detect.AskReason)
+		}
+
+		repoDetached := createRepoWithHead(t, "0123456789abcdef0123456789abcdef01234567\n")
+		resDetached := detect.DetectIn("git push", detect.Options{Cwd: repoDetached})
+		if resDetached.Decision != hook.DecisionAsk || resDetached.Severity != detect.SeverityMedium || len(resDetached.Rules) != 0 {
+			t.Errorf("bare push on detached HEAD: got dec=%q sev=%q rules=%v", resDetached.Decision, resDetached.Severity, resDetached.Rules)
+		}
+
+		resTagsOnMain := detect.DetectIn("git push --tags", detect.Options{Cwd: repoMain})
+		if resTagsOnMain.Decision != hook.DecisionAsk || resTagsOnMain.Severity != detect.SeverityMedium || len(resTagsOnMain.Rules) != 0 {
+			t.Errorf("git push --tags on main: got dec=%q sev=%q rules=%v", resTagsOnMain.Decision, resTagsOnMain.Severity, resTagsOnMain.Rules)
+		}
+
+		resVarOnMain := detect.DetectIn("git push origin $BRANCH", detect.Options{Cwd: repoMain})
+		if resVarOnMain.Decision != hook.DecisionAsk || resVarOnMain.Severity != detect.SeverityMedium || len(resVarOnMain.Rules) != 0 {
+			t.Errorf("git push origin $BRANCH on main: got dec=%q sev=%q rules=%v", resVarOnMain.Decision, resVarOnMain.Severity, resVarOnMain.Rules)
+		}
+
+		resNoRepo := detect.DetectIn("git push", detect.Options{Cwd: ""})
+		if resNoRepo.Decision != hook.DecisionAsk || resNoRepo.Severity != detect.SeverityMedium || len(resNoRepo.Rules) != 0 || resNoRepo.Reason != detect.AskReason {
+			t.Errorf("git push without repo: got dec=%q sev=%q rules=%v reason=%q", resNoRepo.Decision, resNoRepo.Severity, resNoRepo.Rules, resNoRepo.Reason)
+		}
+	})
+
+	t.Run("indirection and aggregation", func(t *testing.T) {
+		// cmd1 && git push --force
+		resChain := detect.Detect("cmd1 && git push --force")
+		if resChain.Decision != hook.DecisionAsk || resChain.Severity != detect.SeverityHigh || !reflect.DeepEqual(resChain.Rules, []string{detect.RuleForcePush}) || resChain.MatchedPattern != "ast:git-push" {
+			t.Errorf("cmd1 && git push --force: got %v", resChain)
+		}
+
+		// bash -c "git push --force"
+		resNested := detect.Detect(`bash -c "git push --force"`)
+		if resNested.Decision != hook.DecisionAsk || resNested.Severity != detect.SeverityHigh || !reflect.DeepEqual(resNested.Rules, []string{detect.RuleForcePush}) || resNested.MatchedPattern != "ast:git-push-nested-shell" {
+			t.Errorf("bash -c git push --force: got %v", resNested)
+		}
+
+		// git -c alias.x='push --force' x
+		resInline := detect.Detect("git -c alias.x='push --force' x")
+		if resInline.Decision != hook.DecisionAsk || resInline.Severity != detect.SeverityHigh || !reflect.DeepEqual(resInline.Rules, []string{detect.RuleForcePush}) || resInline.MatchedPattern != "ast:git-push-alias" {
+			t.Errorf("inline alias force: got %v", resInline)
+		}
+
+		// File alias: alias.p = !git push --force
+		tmp1 := t.TempDir()
+		gitDir1 := filepath.Join(tmp1, ".git")
+		_ = os.Mkdir(gitDir1, 0o755)
+		_ = os.WriteFile(filepath.Join(gitDir1, "config"), []byte("[alias]\np = !git push --force\n"), 0o644)
+		resFileShell := detect.DetectIn("git p", detect.Options{Cwd: tmp1})
+		if resFileShell.Decision != hook.DecisionAsk || resFileShell.Severity != detect.SeverityHigh || !reflect.DeepEqual(resFileShell.Rules, []string{detect.RuleForcePush}) || resFileShell.MatchedPattern != "ast:git-push-shell-alias" {
+			t.Errorf("file shell alias force: got %v", resFileShell)
+		}
+
+		// File alias: alias.p = push --force
+		tmp2 := t.TempDir()
+		gitDir2 := filepath.Join(tmp2, ".git")
+		_ = os.Mkdir(gitDir2, 0o755)
+		_ = os.WriteFile(filepath.Join(gitDir2, "config"), []byte("[alias]\np = push --force\n"), 0o644)
+		resFileAlias := detect.DetectIn("git p", detect.Options{Cwd: tmp2})
+		if resFileAlias.Decision != hook.DecisionAsk || resFileAlias.Severity != detect.SeverityHigh || !reflect.DeepEqual(resFileAlias.Rules, []string{detect.RuleForcePush}) || resFileAlias.MatchedPattern != "ast:git-push-alias" {
+			t.Errorf("file alias force: got %v", resFileAlias)
+		}
+
+		// Aggregation: git push && git push --force
+		resAgg := detect.Detect("git push && git push --force")
+		if resAgg.Decision != hook.DecisionAsk || resAgg.Severity != detect.SeverityHigh || !reflect.DeepEqual(resAgg.Rules, []string{detect.RuleForcePush}) || resAgg.MatchedPattern != "ast:git-push" {
+			t.Errorf("git push && git push --force: got %v", resAgg)
+		}
+
+		// Allow case: git status
+		resStatus := detect.Detect("git status")
+		if resStatus.Decision != hook.DecisionAllow || resStatus.Severity != "" || len(resStatus.Rules) != 0 {
+			t.Errorf("git status: got %v", resStatus)
+		}
+	})
 }
 
 func TestDetectIn_FileAliases(t *testing.T) {

@@ -13,9 +13,11 @@ const AskReason = "Push ready, please approve."
 
 // Result is a detection decision plus the evidence that produced it.
 type Result struct {
-	Decision       string // hook.DecisionAsk or hook.DecisionAllow
-	Reason         string
-	MatchedPattern string // a short machine-readable tag, empty when nothing matched
+	Decision       string   // hook.DecisionAsk or hook.DecisionAllow
+	Reason         string   // user-facing approval or allowance message
+	MatchedPattern string   // a short machine-readable tag, empty when nothing matched
+	Severity       string   // SeverityHigh / SeverityMedium; empty when nothing was found
+	Rules          []string // which policy rules fired; empty for a generic push
 }
 
 // Options carries what the detector cannot read off the command itself.
@@ -48,6 +50,8 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 			Decision:       hook.DecisionAllow,
 			Reason:         "GoPushGuard: nested shell depth limit reached",
 			MatchedPattern: "",
+			Severity:       "",
+			Rules:          nil,
 		}
 	}
 
@@ -57,19 +61,55 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 			Decision:       hook.DecisionAllow,
 			Reason:         "GoPushGuard: command not parseable, failing open",
 			MatchedPattern: "",
+			Severity:       "",
+			Rules:          nil,
 		}
 	}
 
 	var (
-		matchedTag  string
-		hit         bool
-		fileAliases map[string]string
+		firstTag         string
+		hit              bool
+		curSeverity      string
+		curReason        string
+		hasForceRule     bool
+		hasProtectedRule bool
+		fileAliases      map[string]string
+		headBranchLoaded bool
+		headBranch       string
 	)
 
-	syntax.Walk(file, func(node syntax.Node) bool {
-		if hit {
-			return false
+	getHeadBranch := func() string {
+		if !headBranchLoaded {
+			headBranchLoaded = true
+			if opts.Cwd != "" {
+				headBranch = HeadBranch(opts.Cwd)
+			}
 		}
+		return headBranch
+	}
+
+	mergeVerdict := func(tag string, severity string, rules []string, reason string) {
+		hit = true
+		if firstTag == "" {
+			firstTag = tag
+		}
+		for _, r := range rules {
+			if r == RuleForcePush {
+				hasForceRule = true
+			} else if r == RuleProtectedBranch {
+				hasProtectedRule = true
+			}
+		}
+		if curSeverity == "" {
+			curSeverity = severity
+			curReason = reason
+		} else if curSeverity == SeverityMedium && severity == SeverityHigh {
+			curSeverity = SeverityHigh
+			curReason = reason
+		}
+	}
+
+	syntax.Walk(file, func(node syntax.Node) bool {
 		ce, ok := node.(*syntax.CallExpr)
 		if !ok {
 			return true
@@ -108,9 +148,15 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 				return true
 			}
 			if sub == "push" {
-				hit = true
-				matchedTag = "ast:git-push"
-				return false
+				restLit := lit[len(vals)-len(rest):]
+				p := AnalyzePush(rest, restLit)
+				hb := ""
+				if len(p.Branches) == 0 && !p.AllBranches && !p.TagsOnly && !p.Unknown {
+					hb = getHeadBranch()
+				}
+				v := Classify(p, hb)
+				mergeVerdict("ast:git-push", v.Severity, v.Rules, v.Reason)
+				return true
 			}
 
 			// Lazy load file aliases once per detectDepth call when a git command
@@ -127,22 +173,26 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 			res := ResolveAlias(cfg, sub, rest)
 
 			if res.Subcommand == "push" {
-				hit = true
+				tag := "ast:git-push"
 				if res.Hops > 0 {
-					matchedTag = "ast:git-push-alias"
-				} else {
-					matchedTag = "ast:git-push"
+					tag = "ast:git-push-alias"
 				}
-				return false
+				p := AnalyzePush(res.Rest, nil)
+				hb := ""
+				if len(p.Branches) == 0 && !p.AllBranches && !p.TagsOnly && !p.Unknown {
+					hb = getHeadBranch()
+				}
+				v := Classify(p, hb)
+				mergeVerdict(tag, v.Severity, v.Rules, v.Reason)
+				return true
 			}
 
 			if res.Shell != "" {
 				inner := detectDepth(res.Shell, depth+1, opts)
 				if inner.Decision == hook.DecisionAsk {
-					hit = true
-					matchedTag = "ast:git-push-shell-alias"
-					return false
+					mergeVerdict("ast:git-push-shell-alias", inner.Severity, inner.Rules, inner.Reason)
 				}
+				return true
 			}
 
 			return true
@@ -164,9 +214,7 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 						script := vals[i+1]
 						inner := detectDepth(script, depth+1, opts)
 						if inner.Decision == hook.DecisionAsk {
-							hit = true
-							matchedTag = "ast:git-push-nested-shell"
-							return false
+							mergeVerdict("ast:git-push-nested-shell", inner.Severity, inner.Rules, inner.Reason)
 						}
 					}
 					break
@@ -178,10 +226,19 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 	})
 
 	if hit {
+		var rules []string
+		if hasForceRule {
+			rules = append(rules, RuleForcePush)
+		}
+		if hasProtectedRule {
+			rules = append(rules, RuleProtectedBranch)
+		}
 		return Result{
 			Decision:       hook.DecisionAsk,
-			Reason:         AskReason,
-			MatchedPattern: matchedTag,
+			Reason:         curReason,
+			MatchedPattern: firstTag,
+			Severity:       curSeverity,
+			Rules:          rules,
 		}
 	}
 
@@ -189,5 +246,7 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 		Decision:       hook.DecisionAllow,
 		Reason:         "GoPushGuard: no git push detected",
 		MatchedPattern: "",
+		Severity:       "",
+		Rules:          nil,
 	}
 }
