@@ -37,5 +37,24 @@ that phase, not a defect — it is reproduced and pinned by `internal/detect/nai
 walk that skips git global flags generically and reads the first positional argument as the
 subcommand.
 
+**Status: closed in Phase 3 (Stage 2).** Detection is now an `mvdan.cc/sh` AST walk. Git
+global flags are skipped by a generic value-taking table and the first positional argument is
+read as the subcommand, so the bypass and its whole family are caught. Verified by
+`internal/detect/detect_test.go`, which asserts `ask` for each of: `git -C . push`,
+`git -C /some/path push`, `git --git-dir=. push`, `git -c alias.x=push x`, the inline
+`GIT_CONFIG_*` alias form, `cmd1 && git push`, and `bash -c "git push"`.
+
 **The lesson, in one sentence:** a regex or substring guard can only refuse the spellings its
 author thought of, and there are more spellings than authors.
+
+## Stage 2 — remaining gaps
+
+The following patterns are deliberately not caught by this phase:
+
+- `git -C $DIR push` — a non-literal flag value makes token consumption unknowable without
+  executing the expansion; the detector reports unknown and fails open.
+- `.git/config`-defined aliases (`git p` where `[alias] p = push`) — not read this phase,
+  closed by Phase 4 (Stage 3).
+- `!` shell aliases — recognised as out of scope and not resolved, closed by Phase 4 (Stage 3).
+- A persistent shell's previously-exported env, non-shell callers, and API pushes — the three
+  structural limitations no phase closes; Phase 8 states them in the README.

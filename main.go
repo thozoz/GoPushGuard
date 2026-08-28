@@ -72,7 +72,7 @@ func main() {
 	in, _ := hook.Decode(os.Stdin)
 	parseOK := shell.CanParse(in.ToolInput.Command)
 
-	res := detect.Naive(in.ToolInput.Command)
+	res := detect.Detect(in.ToolInput.Command)
 	logInvocation(in, parseOK, res.Decision)
 	if res.Decision == hook.DecisionAsk {
 		_ = hook.Encode(os.Stdout, hook.Ask(res.Reason))
