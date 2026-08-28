@@ -2,6 +2,7 @@ package detect_test
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -86,14 +87,14 @@ func TestDetect(t *testing.T) {
 			command:     "git -c alias.x=push x",
 			wantDec:     hook.DecisionAsk,
 			wantReason:  detect.AskReason,
-			wantPattern: "ast:git-push-inline-alias",
+			wantPattern: "ast:git-push-alias",
 		},
 		{
 			name:        "inline GIT_CONFIG_* env alias resolves and asks",
 			command:     "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0=push git x",
 			wantDec:     hook.DecisionAsk,
 			wantReason:  detect.AskReason,
-			wantPattern: "ast:git-push-inline-alias",
+			wantPattern: "ast:git-push-alias",
 		},
 		{
 			name:        "cmd1 && git push asks for approval",
@@ -256,6 +257,123 @@ func TestDetect(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDetectIn_FileAliases(t *testing.T) {
+	createRepoWithConfig := func(t *testing.T, configContent string) string {
+		t.Helper()
+		tmp := t.TempDir()
+		gitDir := filepath.Join(tmp, ".git")
+		if err := os.Mkdir(gitDir, 0o755); err != nil {
+			t.Fatalf("Mkdir failed: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(gitDir, "config"), []byte(configContent), 0o644); err != nil {
+			t.Fatalf("WriteFile failed: %v", err)
+		}
+		return tmp
+	}
+
+	t.Run("git p in temp repo with [alias] p = push asks", func(t *testing.T) {
+		repoDir := createRepoWithConfig(t, "[alias]\np = push\n")
+		res := detect.DetectIn("git p", detect.Options{Cwd: repoDir})
+		if res.Decision != hook.DecisionAsk {
+			t.Errorf("DetectIn(git p).Decision = %q, want %q", res.Decision, hook.DecisionAsk)
+		}
+		if res.Reason != detect.AskReason {
+			t.Errorf("DetectIn(git p).Reason = %q, want %q", res.Reason, detect.AskReason)
+		}
+		if res.MatchedPattern != "ast:git-push-alias" {
+			t.Errorf("DetectIn(git p).MatchedPattern = %q, want %q", res.MatchedPattern, "ast:git-push-alias")
+		}
+	})
+
+	t.Run("git p origin main in temp repo with [alias] p = push asks", func(t *testing.T) {
+		repoDir := createRepoWithConfig(t, "[alias]\np = push\n")
+		res := detect.DetectIn("git p origin main", detect.Options{Cwd: repoDir})
+		if res.Decision != hook.DecisionAsk {
+			t.Errorf("DetectIn(git p origin main).Decision = %q, want %q", res.Decision, hook.DecisionAsk)
+		}
+		if res.MatchedPattern != "ast:git-push-alias" {
+			t.Errorf("DetectIn(git p origin main).MatchedPattern = %q, want %q", res.MatchedPattern, "ast:git-push-alias")
+		}
+	})
+
+	t.Run("git p with [alias] p = !git push asks", func(t *testing.T) {
+		repoDir := createRepoWithConfig(t, "[alias]\np = !git push\n")
+		res := detect.DetectIn("git p", detect.Options{Cwd: repoDir})
+		if res.Decision != hook.DecisionAsk {
+			t.Errorf("DetectIn(git p).Decision = %q, want %q", res.Decision, hook.DecisionAsk)
+		}
+		if res.MatchedPattern != "ast:git-push-shell-alias" {
+			t.Errorf("DetectIn(git p).MatchedPattern = %q, want %q", res.MatchedPattern, "ast:git-push-shell-alias")
+		}
+	})
+
+	t.Run("recursion assertion: [alias] p = !cd . && git push asks", func(t *testing.T) {
+		// REQ-shell-alias-recursion: a flat string substitution cannot catch !cd . && git push — the
+		// && chain only resolves because the expansion is re-parsed through shell.Parse -> Walk -> detectDepth.
+		repoDir := createRepoWithConfig(t, "[alias]\np = !cd . && git push\n")
+		res := detect.DetectIn("git p", detect.Options{Cwd: repoDir})
+		if res.Decision != hook.DecisionAsk {
+			t.Errorf("DetectIn(git p).Decision = %q, want %q", res.Decision, hook.DecisionAsk)
+		}
+		if res.MatchedPattern != "ast:git-push-shell-alias" {
+			t.Errorf("DetectIn(git p).MatchedPattern = %q, want %q", res.MatchedPattern, "ast:git-push-shell-alias")
+		}
+	})
+
+	t.Run("chained file alias [alias] a = b and b = push asks", func(t *testing.T) {
+		repoDir := createRepoWithConfig(t, "[alias]\na = b\nb = push\n")
+		res := detect.DetectIn("git a", detect.Options{Cwd: repoDir})
+		if res.Decision != hook.DecisionAsk {
+			t.Errorf("DetectIn(git a).Decision = %q, want %q", res.Decision, hook.DecisionAsk)
+		}
+		if res.MatchedPattern != "ast:git-push-alias" {
+			t.Errorf("DetectIn(git a).MatchedPattern = %q, want %q", res.MatchedPattern, "ast:git-push-alias")
+		}
+	})
+
+	t.Run("inline alias still caught with Cwd empty and no repo", func(t *testing.T) {
+		res := detect.DetectIn("git -c alias.x=push x", detect.Options{Cwd: ""})
+		if res.Decision != hook.DecisionAsk {
+			t.Errorf("DetectIn(inline alias).Decision = %q, want %q", res.Decision, hook.DecisionAsk)
+		}
+		if res.MatchedPattern != "ast:git-push-alias" {
+			t.Errorf("DetectIn(inline alias).MatchedPattern = %q, want %q", res.MatchedPattern, "ast:git-push-alias")
+		}
+	})
+
+	t.Run("git p where alias.p = status is allowed", func(t *testing.T) {
+		repoDir := createRepoWithConfig(t, "[alias]\np = status\n")
+		res := detect.DetectIn("git p", detect.Options{Cwd: repoDir})
+		if res.Decision != hook.DecisionAllow {
+			t.Errorf("DetectIn(git p -> status).Decision = %q, want %q", res.Decision, hook.DecisionAllow)
+		}
+	})
+
+	t.Run("git status in repo full of aliases is allowed", func(t *testing.T) {
+		repoDir := createRepoWithConfig(t, "[alias]\np = push\npf = push --force\n")
+		res := detect.DetectIn("git status", detect.Options{Cwd: repoDir})
+		if res.Decision != hook.DecisionAllow {
+			t.Errorf("DetectIn(git status).Decision = %q, want %q", res.Decision, hook.DecisionAllow)
+		}
+	})
+
+	t.Run("git p with no config at all is allowed", func(t *testing.T) {
+		tmp := t.TempDir()
+		res := detect.DetectIn("git p", detect.Options{Cwd: tmp})
+		if res.Decision != hook.DecisionAllow {
+			t.Errorf("DetectIn(git p without config).Decision = %q, want %q", res.Decision, hook.DecisionAllow)
+		}
+	})
+
+	t.Run("cyclic file aliases terminate promptly and allow", func(t *testing.T) {
+		repoDir := createRepoWithConfig(t, "[alias]\na = b\nb = a\n")
+		res := detect.DetectIn("git a", detect.Options{Cwd: repoDir})
+		if res.Decision != hook.DecisionAllow {
+			t.Errorf("DetectIn(git a with cyclic alias).Decision = %q, want %q", res.Decision, hook.DecisionAllow)
+		}
+	})
 }
 
 func TestDetectDepthLimit(t *testing.T) {

@@ -18,19 +18,31 @@ type Result struct {
 	MatchedPattern string // a short machine-readable tag, empty when nothing matched
 }
 
+// Options carries what the detector cannot read off the command itself.
+type Options struct {
+	Cwd string // the directory the command will run in; empty means no file aliases
+}
+
 const maxShellDepth = 5
 
 // Detect parses cmd and reports whether any command in it is a git push.
-//
-// Detection is structural, not textual: the command is parsed into an AST and every
-// CallExpr is examined, so global flags, command chains, subshells, inline config
-// aliases and nested shell strings are all seen for what they are. A command that
-// cannot be parsed yields allow — the guard fails open by design.
+// It evaluates inline config only and assumes no repository working directory.
 func Detect(cmd string) Result {
-	return detectDepth(cmd, 0)
+	return DetectIn(cmd, Options{})
 }
 
-func detectDepth(cmd string, depth int) Result {
+// DetectIn parses cmd with contextual options (such as repository working directory)
+// and reports whether any command in it is a git push.
+//
+// Detection is structural, not textual: the command is parsed into an AST and every
+// CallExpr is examined, so global flags, command chains, subshells, file and inline
+// config aliases, and nested shell strings are all seen for what they are. A command
+// that cannot be parsed yields allow — the guard fails open by design.
+func DetectIn(cmd string, opts Options) Result {
+	return detectDepth(cmd, 0, opts)
+}
+
+func detectDepth(cmd string, depth int, opts Options) Result {
 	if depth > maxShellDepth {
 		return Result{
 			Decision:       hook.DecisionAllow,
@@ -49,8 +61,9 @@ func detectDepth(cmd string, depth int) Result {
 	}
 
 	var (
-		matchedTag string
-		hit        bool
+		matchedTag  string
+		hit         bool
+		fileAliases map[string]string
 	)
 
 	syntax.Walk(file, func(node syntax.Node) bool {
@@ -89,8 +102,8 @@ func detectDepth(cmd string, depth int) Result {
 
 		// d. Is it git?
 		if IsGit(cmdName) {
-			cfg := InlineConfig(vals[1:], lit[1:], assigns)
-			sub, _, found := Subcommand(vals[1:], lit[1:])
+			inline := InlineConfig(vals[1:], lit[1:], assigns)
+			sub, rest, found := Subcommand(vals[1:], lit[1:])
 			if !found {
 				return true
 			}
@@ -99,37 +112,39 @@ func detectDepth(cmd string, depth int) Result {
 				matchedTag = "ast:git-push"
 				return false
 			}
-			if exp, ok := AliasExpansion(cfg, sub); ok {
-				// An expansion starting with '!' is a shell alias and is NOT resolved
-				// here — that is Phase 4 (REQ-shell-alias-recursion).
-				trimmed := strings.TrimSpace(exp)
-				if len(trimmed) > 0 && trimmed[0] == '!' {
-					return true
-				}
-				// Otherwise treat the expansion as git arguments: parse it, take its
-				// first CallExpr's literal words, run them through Subcommand, and if
-				// the resulting subcommand is push -> hit.
-				expFile, expErr := shell.Parse(exp)
-				if expErr == nil && expFile != nil {
-					var expArgs []*syntax.Word
-					syntax.Walk(expFile, func(n syntax.Node) bool {
-						if expCe, isCe := n.(*syntax.CallExpr); isCe && len(expCe.Args) > 0 {
-							expArgs = expCe.Args
-							return false
-						}
-						return true
-					})
-					if len(expArgs) > 0 {
-						expVals, expLit := shell.WordsLiteral(expArgs)
-						expSub, _, expFound := Subcommand(expVals, expLit)
-						if expFound && expSub == "push" {
-							hit = true
-							matchedTag = "ast:git-push-inline-alias"
-							return false
-						}
-					}
+
+			// Lazy load file aliases once per detectDepth call when a git command
+			// with a non-push subcommand is encountered.
+			if fileAliases == nil {
+				if opts.Cwd != "" {
+					fileAliases = FileAliases(opts.Cwd)
+				} else {
+					fileAliases = make(map[string]string)
 				}
 			}
+
+			cfg := MergeConfig(fileAliases, inline)
+			res := ResolveAlias(cfg, sub, rest)
+
+			if res.Subcommand == "push" {
+				hit = true
+				if res.Hops > 0 {
+					matchedTag = "ast:git-push-alias"
+				} else {
+					matchedTag = "ast:git-push"
+				}
+				return false
+			}
+
+			if res.Shell != "" {
+				inner := detectDepth(res.Shell, depth+1, opts)
+				if inner.Decision == hook.DecisionAsk {
+					hit = true
+					matchedTag = "ast:git-push-shell-alias"
+					return false
+				}
+			}
+
 			return true
 		}
 
@@ -147,9 +162,7 @@ func detectDepth(cmd string, depth int) Result {
 				if lit[i] && vals[i] == "-c" {
 					if i+1 < len(vals) && lit[i+1] {
 						script := vals[i+1]
-						// The argument is a shell script, so it is re-parsed recursively
-						// rather than string-searched.
-						inner := detectDepth(script, depth+1)
+						inner := detectDepth(script, depth+1, opts)
 						if inner.Decision == hook.DecisionAsk {
 							hit = true
 							matchedTag = "ast:git-push-nested-shell"
