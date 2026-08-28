@@ -1,3 +1,4 @@
+# The planning artifacts are the project's internal working record and the public repository carries code, documents and README only.
 .planning/
 .agents
 bin/
@@ -14,3 +15,6 @@ docs/*
 # The audit log format, verify command and hardening guarantees are public on purpose —
 # REQ-hash-chain-log and REQ-log-hardening require public documentation, and Phase 8 README links to it.
 !docs/audit-log.md
+# The adversarial scenario list, reproduction commands and testing guarantees are public on purpose —
+# REQ-adversarial-test-suite requires public documentation, and Phase 8 README links to it.
+!docs/adversarial-tests.md
