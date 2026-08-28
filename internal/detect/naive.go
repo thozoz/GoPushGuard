@@ -1,8 +1,8 @@
 // Package detect implements command detection logic for GoPushGuard.
 //
-// Note: This naive substring matcher is for Phase 2 and is bypassable by design.
+// Note: This naive substring matcher is for Phase 2 (Stage 1) and is bypassable by design.
 // docs/bypass-notes.md records how it can be bypassed (e.g. `git -C . push`).
-// Phase 3 replaces this implementation with mvdan.cc/sh AST detection.
+// Phase 3 (Stage 2) replaces this implementation with mvdan.cc/sh AST detection.
 package detect
 
 import (
@@ -39,7 +39,7 @@ func Naive(cmd string) Result {
 	}
 	return Result{
 		Decision:       hook.DecisionAllow,
-		Reason:         "GoPushGuard Phase 1: no naive git push match",
+		Reason:         "GoPushGuard Phase 2 (Stage 1): no naive git push match",
 		MatchedPattern: "",
 	}
 }

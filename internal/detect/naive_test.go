@@ -59,7 +59,7 @@ func TestNaive(t *testing.T) {
 			expectedDecision: hook.DecisionAllow,
 		},
 		{
-			// EXPECTED BYPASS. Phase 1 is a substring matcher, and this command does not contain the substring "git push".
+			// EXPECTED BYPASS. Phase 2 is a substring matcher, and this command does not contain the substring "git push".
 			// Phase 3 closes it with an AST walk. If this case ever starts failing because it now returns "ask",
 			// detection got smarter somewhere it should not have — check whether Phase 3 work leaked backwards.
 			name:             "git -C . push bypasses naive match and is allowed",
