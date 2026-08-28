@@ -29,7 +29,7 @@ In the terminal recording above:
 - `git -C . push` contains no `git push` substring (`naive_match: false`). A regex or substring guard misses it completely; GoPushGuard parses the `-C .` global flag, identifies the `push` subcommand, and returns `ask`.
 - `git push --force` is detected and returns `ask` with `severity: high`.
 
-The text in this animation is real output captured from the compiled GoPushGuard binary by [tools/capture_demo.py](tools/capture_demo.py) into [assets/demo-frames.json](assets/demo-frames.json), and rendered by [tools/make_demo_gif.py](tools/make_demo_gif.py).
+The text in this animation is real output captured from the compiled GoPushGuard binary and rendered by [tools/capture_demo.py](tools/capture_demo.py) and [tools/make_demo_gif.py](tools/make_demo_gif.py).
 
 ## How It Works
 
@@ -224,7 +224,7 @@ Coverage from `go test ./... -cover`:
 
 *\* Note: The root `GoPushGuard` package contains `main.go` argument parsing and hook entrypoint wiring, which is exercised end-to-end as a compiled binary by the adversarial suite rather than via unit test imports.*
 
-The raw unedited test execution logs are available in [assets/test-output.txt](assets/test-output.txt) and [assets/coverage.txt](assets/coverage.txt). Full scenario descriptions and reproduction instructions are documented in [docs/adversarial-tests.md](docs/adversarial-tests.md).
+Full scenario descriptions and reproduction instructions are documented in [docs/adversarial-tests.md](docs/adversarial-tests.md). The full test suite and coverage report can be executed locally via `go test -v -cover ./...`.
 
 ## Design Decisions
 

@@ -18,3 +18,7 @@ docs/*
 # The adversarial scenario list, reproduction commands and testing guarantees are public on purpose —
 # REQ-adversarial-test-suite requires public documentation, and Phase 8 README links to it.
 !docs/adversarial-tests.md
+
+# Generated raw logs and demo frame captures
+assets/*.txt
+assets/*.json

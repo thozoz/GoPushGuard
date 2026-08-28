@@ -1,6 +1,0 @@
-	GoPushGuard		coverage: 0.0% of statements
-ok  	GoPushGuard/internal/adversarial	2.433s	coverage: 100.0% of statements
-ok  	GoPushGuard/internal/audit	1.555s	coverage: 72.7% of statements
-ok  	GoPushGuard/internal/detect	0.455s	coverage: 88.9% of statements
-ok  	GoPushGuard/internal/hook	0.357s	coverage: 100.0% of statements
-ok  	GoPushGuard/internal/shell	0.365s	coverage: 95.5% of statements
