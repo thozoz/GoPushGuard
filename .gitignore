@@ -4,7 +4,10 @@ bin/
 *.exe
 .gopushguard/
 CLAUDE.md
-docs/
+docs/*
 # The bypass narrative is public on purpose — README.md links to it and Phase 8
-# builds the repo's opening story from it. The rest of docs/ stays private.
+# builds the repo's opening story from it.
 !docs/bypass-notes.md
+# The protected-branch and severity rules are public on purpose — REQ-protected-branch-rule
+# requires the chosen behavior to be documented, and Phase 8 README links to it.
+!docs/severity-rules.md

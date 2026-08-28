@@ -14,15 +14,17 @@ import (
 )
 
 type logEntry struct {
-	TS        string `json:"ts"`
-	SessionID string `json:"session_id"`
-	ToolName  string `json:"tool_name"`
-	Command   string `json:"command"`
-	ParseOK   bool   `json:"parse_ok"`
-	Decision  string `json:"decision"`
+	TS        string   `json:"ts"`
+	SessionID string   `json:"session_id"`
+	ToolName  string   `json:"tool_name"`
+	Command   string   `json:"command"`
+	ParseOK   bool     `json:"parse_ok"`
+	Decision  string   `json:"decision"`
+	Severity  string   `json:"severity"`
+	Rules     []string `json:"rules"`
 }
 
-func logInvocation(in hook.Input, parseOK bool, decision string) {
+func logInvocation(in hook.Input, parseOK bool, res detect.Result) {
 	logPath := os.Getenv("GOPUSHGUARD_LOG")
 	if logPath == "" {
 		if in.Cwd != "" {
@@ -42,13 +44,20 @@ func logInvocation(in hook.Input, parseOK bool, decision string) {
 	}
 	defer f.Close()
 
+	rules := res.Rules
+	if rules == nil {
+		rules = []string{}
+	}
+
 	entry := logEntry{
 		TS:        time.Now().UTC().Format(time.RFC3339),
 		SessionID: in.SessionID,
 		ToolName:  in.ToolName,
 		Command:   in.ToolInput.Command,
 		ParseOK:   parseOK,
-		Decision:  decision,
+		Decision:  res.Decision,
+		Severity:  res.Severity,
+		Rules:     rules,
 	}
 
 	data, err := json.Marshal(entry)
@@ -80,7 +89,7 @@ func main() {
 	}
 
 	res := detect.DetectIn(in.ToolInput.Command, detect.Options{Cwd: cwd})
-	logInvocation(in, parseOK, res.Decision)
+	logInvocation(in, parseOK, res)
 	if res.Decision == hook.DecisionAsk {
 		_ = hook.Encode(os.Stdout, hook.Ask(res.Reason))
 	} else {

@@ -66,3 +66,13 @@ The following patterns are deliberately not caught by this phase:
 - `-C dir` / `--git-dir=dir` on the command line does not redirect which config file is read — aliases are taken from the hook's working directory (`cwd`).
 - A shell alias with a non-literal expansion (`alias.p = !$MY_PUSH`) is unknowable without executing it, and the detector fails open by design.
 - The three structural limitations no phase closes — persistent-shell exported env, non-shell callers, and API pushes (documented in Phase 8 README).
+
+## Stage 4 — remaining gaps
+
+The following patterns are deliberately not caught by this phase:
+
+- A destination that is not literally knowable (`git push origin $BRANCH`) is recorded `medium`; the tool refuses to guess rather than raise a false alarm.
+- Protected names are fixed at `main`/`master`; a repository whose trunk is named anything else gets the generic path.
+- The branch a bare push lands on is read from `.git/HEAD` in the hook's working directory, so `-C otherrepo push` is classified against the wrong HEAD — the same limitation Phase 4 recorded for config files.
+- `push.default` and configured upstream refspecs are not read, so a bare push whose upstream is not the current branch's namesake is classified by HEAD alone.
+
