@@ -250,3 +250,37 @@ func FileAliases(cwd string) map[string]string {
 	defer f.Close()
 	return ParseAliases(f)
 }
+
+// HeadBranch returns the branch name checked out in the repository containing cwd.
+// It returns "" for a detached HEAD, an unreadable HEAD, or no repository at all —
+// the caller treats an empty result as "destination unknown", never as an error.
+func HeadBranch(cwd string) string {
+	if cwd == "" {
+		return ""
+	}
+	gitDir, ok := GitDir(cwd)
+	if !ok {
+		return ""
+	}
+	headPath := filepath.Join(gitDir, "HEAD")
+	fi, err := os.Stat(headPath)
+	if err != nil || fi.IsDir() || fi.Size() > 4096 {
+		return ""
+	}
+	data, err := os.ReadFile(headPath)
+	if err != nil {
+		return ""
+	}
+
+	content := strings.TrimSpace(string(data))
+	if !strings.HasPrefix(content, "ref:") {
+		return ""
+	}
+	ref := strings.TrimSpace(content[len("ref:"):])
+	if !strings.HasPrefix(ref, "refs/heads/") {
+		return ""
+	}
+	branch := ref[len("refs/heads/"):]
+	return strings.TrimSpace(branch)
+}
+

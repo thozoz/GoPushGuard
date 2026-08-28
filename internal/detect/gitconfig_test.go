@@ -204,3 +204,130 @@ func TestGitDirAndFileAliases(t *testing.T) {
 		}
 	})
 }
+
+func TestHeadBranch(t *testing.T) {
+	t.Run("normal ref refs/heads/main", func(t *testing.T) {
+		tmp := t.TempDir()
+		gitDir := filepath.Join(tmp, ".git")
+		if err := os.Mkdir(gitDir, 0o755); err != nil {
+			t.Fatalf("Mkdir failed: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile failed: %v", err)
+		}
+		if got := detect.HeadBranch(tmp); got != "main" {
+			t.Errorf("HeadBranch(%q) = %q, want %q", tmp, got, "main")
+		}
+	})
+
+	t.Run("nested branch refs/heads/feature/x", func(t *testing.T) {
+		tmp := t.TempDir()
+		gitDir := filepath.Join(tmp, ".git")
+		if err := os.Mkdir(gitDir, 0o755); err != nil {
+			t.Fatalf("Mkdir failed: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/feature/x\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile failed: %v", err)
+		}
+		if got := detect.HeadBranch(tmp); got != "feature/x" {
+			t.Errorf("HeadBranch(%q) = %q, want %q", tmp, got, "feature/x")
+		}
+	})
+
+	t.Run("CRLF line endings and extra whitespace", func(t *testing.T) {
+		tmp := t.TempDir()
+		gitDir := filepath.Join(tmp, ".git")
+		if err := os.Mkdir(gitDir, 0o755); err != nil {
+			t.Fatalf("Mkdir failed: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref:   refs/heads/main\r\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile failed: %v", err)
+		}
+		if got := detect.HeadBranch(tmp); got != "main" {
+			t.Errorf("HeadBranch(%q) = %q, want %q", tmp, got, "main")
+		}
+	})
+
+	t.Run("detached HEAD with raw sha yields empty string", func(t *testing.T) {
+		tmp := t.TempDir()
+		gitDir := filepath.Join(tmp, ".git")
+		if err := os.Mkdir(gitDir, 0o755); err != nil {
+			t.Fatalf("Mkdir failed: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("0123456789abcdef0123456789abcdef01234567\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile failed: %v", err)
+		}
+		if got := detect.HeadBranch(tmp); got != "" {
+			t.Errorf("HeadBranch(%q) = %q, want empty string", tmp, got)
+		}
+	})
+
+	t.Run("missing HEAD file, missing repository, and empty cwd each yield empty string", func(t *testing.T) {
+		tmp := t.TempDir()
+		gitDir := filepath.Join(tmp, ".git")
+		if err := os.Mkdir(gitDir, 0o755); err != nil {
+			t.Fatalf("Mkdir failed: %v", err)
+		}
+		// missing HEAD in gitDir
+		if got := detect.HeadBranch(tmp); got != "" {
+			t.Errorf("HeadBranch with missing HEAD = %q, want empty string", got)
+		}
+
+		// missing repo
+		emptyDir := t.TempDir()
+		if got := detect.HeadBranch(emptyDir); got != "" {
+			t.Errorf("HeadBranch with no repo = %q, want empty string", got)
+		}
+
+		// empty cwd
+		if got := detect.HeadBranch(""); got != "" {
+			t.Errorf("HeadBranch(\"\") = %q, want empty string", got)
+		}
+	})
+
+	t.Run("worktree .git file reads worktree's own HEAD", func(t *testing.T) {
+		tmp := t.TempDir()
+		realGitDir := filepath.Join(tmp, "main-repo-git")
+		wtGitDir := filepath.Join(realGitDir, "worktrees", "wt1")
+		if err := os.MkdirAll(wtGitDir, 0o755); err != nil {
+			t.Fatalf("MkdirAll failed: %v", err)
+		}
+		// Write wt1 HEAD
+		if err := os.WriteFile(filepath.Join(wtGitDir, "HEAD"), []byte("ref: refs/heads/wt-branch\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile failed: %v", err)
+		}
+
+		// Create worktree folder with .git pointing to wtGitDir
+		wtDir := filepath.Join(tmp, "wt1")
+		if err := os.Mkdir(wtDir, 0o755); err != nil {
+			t.Fatalf("Mkdir failed: %v", err)
+		}
+		gitFileContent := "gitdir: " + wtGitDir + "\n"
+		if err := os.WriteFile(filepath.Join(wtDir, ".git"), []byte(gitFileContent), 0o644); err != nil {
+			t.Fatalf("WriteFile failed: %v", err)
+		}
+
+		if got := detect.HeadBranch(wtDir); got != "wt-branch" {
+			t.Errorf("HeadBranch(wtDir) = %q, want %q", got, "wt-branch")
+		}
+	})
+
+	t.Run("nested subdirectory inside repo reads repo HEAD", func(t *testing.T) {
+		tmp := t.TempDir()
+		gitDir := filepath.Join(tmp, ".git")
+		if err := os.Mkdir(gitDir, 0o755); err != nil {
+			t.Fatalf("Mkdir failed: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile failed: %v", err)
+		}
+		nested := filepath.Join(tmp, "x", "y", "z")
+		if err := os.MkdirAll(nested, 0o755); err != nil {
+			t.Fatalf("MkdirAll failed: %v", err)
+		}
+		if got := detect.HeadBranch(nested); got != "main" {
+			t.Errorf("HeadBranch(nested) = %q, want %q", got, "main")
+		}
+	})
+}
+
