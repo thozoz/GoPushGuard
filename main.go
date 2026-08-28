@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"GoPushGuard/internal/detect"
 	"GoPushGuard/internal/hook"
 	"GoPushGuard/internal/shell"
 )
@@ -21,7 +22,7 @@ type logEntry struct {
 	Decision  string `json:"decision"`
 }
 
-func logInvocation(in hook.Input, parseOK bool) {
+func logInvocation(in hook.Input, parseOK bool, decision string) {
 	logPath := os.Getenv("GOPUSHGUARD_LOG")
 	if logPath == "" {
 		if in.Cwd != "" {
@@ -47,7 +48,7 @@ func logInvocation(in hook.Input, parseOK bool) {
 		ToolName:  in.ToolName,
 		Command:   in.ToolInput.Command,
 		ParseOK:   parseOK,
-		Decision:  hook.DecisionAllow,
+		Decision:  decision,
 	}
 
 	data, err := json.Marshal(entry)
@@ -71,8 +72,12 @@ func main() {
 	in, _ := hook.Decode(os.Stdin)
 	parseOK := shell.CanParse(in.ToolInput.Command)
 
-	logInvocation(in, parseOK)
-
-	_ = hook.Encode(os.Stdout, hook.Allow("GoPushGuard Faz 0 skeleton: no detection yet"))
+	res := detect.Naive(in.ToolInput.Command)
+	logInvocation(in, parseOK, res.Decision)
+	if res.Decision == hook.DecisionAsk {
+		_ = hook.Encode(os.Stdout, hook.Ask(res.Reason))
+	} else {
+		_ = hook.Encode(os.Stdout, hook.Allow(res.Reason))
+	}
 	os.Exit(0)
 }
