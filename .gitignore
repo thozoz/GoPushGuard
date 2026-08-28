@@ -5,3 +5,6 @@ bin/
 .gopushguard/
 CLAUDE.md
 docs/
+# The bypass narrative is public on purpose — README.md links to it and Phase 8
+# builds the repo's opening story from it. The rest of docs/ stays private.
+!docs/bypass-notes.md
