@@ -63,3 +63,31 @@ func TestAllowEncodesPreToolUseAllow(t *testing.T) {
 		t.Errorf("expected permissionDecisionReason 'skeleton', got %v", hso["permissionDecisionReason"])
 	}
 }
+
+func TestAskEncodesPreToolUseAsk(t *testing.T) {
+	out := hook.Ask("Push hazır, onayı sen ver.")
+	var buf bytes.Buffer
+	if err := hook.Encode(&buf, out); err != nil {
+		t.Fatalf("unexpected encode error: %v", err)
+	}
+
+	var parsed map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &parsed); err != nil {
+		t.Fatalf("failed to parse output json: %v", err)
+	}
+
+	hso, ok := parsed["hookSpecificOutput"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected hookSpecificOutput map, got %T", parsed["hookSpecificOutput"])
+	}
+
+	if hso["hookEventName"] != "PreToolUse" {
+		t.Errorf("expected hookEventName 'PreToolUse', got %v", hso["hookEventName"])
+	}
+	if hso["permissionDecision"] != "ask" {
+		t.Errorf("expected permissionDecision 'ask', got %v", hso["permissionDecision"])
+	}
+	if hso["permissionDecisionReason"] != "Push hazır, onayı sen ver." {
+		t.Errorf("expected permissionDecisionReason 'Push hazır, onayı sen ver.', got %v", hso["permissionDecisionReason"])
+	}
+}

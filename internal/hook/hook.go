@@ -57,6 +57,18 @@ func Allow(reason string) Output {
 	}
 }
 
+// Ask constructs an Output returning an "ask" decision for PreToolUse with the given reason.
+// Claude Code renders the reason to the user and waits for approval.
+func Ask(reason string) Output {
+	return Output{
+		HookSpecificOutput: HookSpecificOutput{
+			HookEventName:            "PreToolUse",
+			PermissionDecision:       DecisionAsk,
+			PermissionDecisionReason: reason,
+		},
+	}
+}
+
 // Encode writes the Output payload as JSON to w.
 func Encode(w io.Writer, out Output) error {
 	return json.NewEncoder(w).Encode(out)
