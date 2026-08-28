@@ -3,3 +3,5 @@
 bin/
 *.exe
 .gopushguard/
+CLAUDE.md
+docs/
