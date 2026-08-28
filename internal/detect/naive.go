@@ -11,18 +11,8 @@ import (
 	"GoPushGuard/internal/hook"
 )
 
-// AskReason is the verbatim user-facing approval prompt.
-const AskReason = "Push ready, please approve."
-
 // NaivePattern is the literal substring this phase matches on. Nothing smarter.
 const NaivePattern = "git push"
-
-// Result is a detection decision plus the pattern that produced it.
-type Result struct {
-	Decision       string // hook.DecisionAsk or hook.DecisionAllow
-	Reason         string
-	MatchedPattern string // NaivePattern on a match, empty otherwise
-}
 
 // Naive reports whether cmd contains the literal substring "git push".
 //
