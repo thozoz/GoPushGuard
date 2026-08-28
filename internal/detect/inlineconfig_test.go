@@ -96,7 +96,7 @@ func TestInlineConfig(t *testing.T) {
 		}
 	})
 
-	t.Run("both sources present", func(t *testing.T) {
+	t.Run("both sources present distinct keys", func(t *testing.T) {
 		args := []string{"-c", "alias.cli=push", "x"}
 		lit := []bool{true, true, true}
 		assigns := map[string]string{
@@ -110,6 +110,20 @@ func TestInlineConfig(t *testing.T) {
 		}
 		if cfg["alias.env"] != "push" {
 			t.Errorf("cfg[alias.env] = %q, want %q", cfg["alias.env"], "push")
+		}
+	})
+
+	t.Run("-c beats GIT_CONFIG_* for same key", func(t *testing.T) {
+		args := []string{"-c", "alias.x=push", "x"}
+		lit := []bool{true, true, true}
+		assigns := map[string]string{
+			"GIT_CONFIG_COUNT":   "1",
+			"GIT_CONFIG_KEY_0":   "alias.x",
+			"GIT_CONFIG_VALUE_0": "status",
+		}
+		cfg := detect.InlineConfig(args, lit, assigns)
+		if cfg["alias.x"] != "push" {
+			t.Errorf("cfg[alias.x] = %q, want %q (-c flag should override GIT_CONFIG_* env)", cfg["alias.x"], "push")
 		}
 	})
 }
