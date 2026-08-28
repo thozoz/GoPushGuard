@@ -2,6 +2,10 @@
 
 GoPushGuard is a guard hook for Claude Code (PreToolUse) that validates shell commands before execution.
 
+## Known bypasses
+
+GoPushGuard's detection limitations and bypasses are intentionally documented and tracked across development phases. See [docs/bypass-notes.md](docs/bypass-notes.md) for details on known bypass patterns and their architectural remediation.
+
 ## Hook wiring
 
 ### 1. Build the binary
