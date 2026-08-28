@@ -1,6 +1,6 @@
 // Package detect implements command detection logic for GoPushGuard.
 //
-// Note: This naive substring matcher is for Faz 1 and is bypassable by design.
+// Note: This naive substring matcher is for Phase 1 (Faz 1) and is bypassable by design.
 // docs/bypass-notes.md records how it can be bypassed (e.g. `git -C . push`).
 // Phase 3 (Faz 2) replaces this implementation with mvdan.cc/sh AST detection.
 package detect
@@ -11,8 +11,8 @@ import (
 	"GoPushGuard/internal/hook"
 )
 
-// AskReason is the verbatim user-facing approval prompt from REQ-naive-detection.
-const AskReason = "Push hazır, onayı sen ver."
+// AskReason is the verbatim user-facing approval prompt.
+const AskReason = "Push ready, please approve."
 
 // NaivePattern is the literal substring this phase matches on. Nothing smarter.
 const NaivePattern = "git push"
@@ -39,7 +39,7 @@ func Naive(cmd string) Result {
 	}
 	return Result{
 		Decision:       hook.DecisionAllow,
-		Reason:         "GoPushGuard Faz 1: no naive git push match",
+		Reason:         "GoPushGuard Phase 1: no naive git push match",
 		MatchedPattern: "",
 	}
 }

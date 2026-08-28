@@ -65,7 +65,7 @@ func TestAllowEncodesPreToolUseAllow(t *testing.T) {
 }
 
 func TestAskEncodesPreToolUseAsk(t *testing.T) {
-	out := hook.Ask("Push hazır, onayı sen ver.")
+	out := hook.Ask("Push ready, please approve.")
 	var buf bytes.Buffer
 	if err := hook.Encode(&buf, out); err != nil {
 		t.Fatalf("unexpected encode error: %v", err)
@@ -87,7 +87,7 @@ func TestAskEncodesPreToolUseAsk(t *testing.T) {
 	if hso["permissionDecision"] != "ask" {
 		t.Errorf("expected permissionDecision 'ask', got %v", hso["permissionDecision"])
 	}
-	if hso["permissionDecisionReason"] != "Push hazır, onayı sen ver." {
-		t.Errorf("expected permissionDecisionReason 'Push hazır, onayı sen ver.', got %v", hso["permissionDecisionReason"])
+	if hso["permissionDecisionReason"] != "Push ready, please approve." {
+		t.Errorf("expected permissionDecisionReason 'Push ready, please approve.', got %v", hso["permissionDecisionReason"])
 	}
 }
