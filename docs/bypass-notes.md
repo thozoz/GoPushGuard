@@ -49,12 +49,20 @@ author thought of, and there are more spellings than authors.
 
 ## Stage 2 — remaining gaps
 
-The following patterns are deliberately not caught by this phase:
+The following patterns are deliberately not caught by Stage 2:
 
 - `git -C $DIR push` — a non-literal flag value makes token consumption unknowable without
   executing the expansion; the detector reports unknown and fails open.
-- `.git/config`-defined aliases (`git p` where `[alias] p = push`) — not read this phase,
-  closed by Phase 4 (Stage 3).
-- `!` shell aliases — recognised as out of scope and not resolved, closed by Phase 4 (Stage 3).
+- `.git/config`-defined aliases (`git p` where `[alias] p = push`) — closed by Phase 4 (Stage 3). Verified by `TestDetectIn_FileAliases` and `TestGitDirAndFileAliases`.
+- `!` shell aliases (`git p` where `[alias] p = !git push` or `!cd . && git push`) — closed by Phase 4 (Stage 3). Verified by `TestResolveAlias` and `TestDetectIn_FileAliases` (asserting recursion through AST re-parsing).
 - A persistent shell's previously-exported env, non-shell callers, and API pushes — the three
   structural limitations no phase closes; Phase 8 states them in the README.
+
+## Stage 3 — remaining gaps
+
+The following patterns are deliberately not caught by this phase:
+
+- Global and system config (`~/.gitconfig`, `$XDG_CONFIG_HOME/git/config`, `/etc/gitconfig`) are not read; an alias defined only there is not seen.
+- `-C dir` / `--git-dir=dir` on the command line does not redirect which config file is read — aliases are taken from the hook's working directory (`cwd`).
+- A shell alias with a non-literal expansion (`alias.p = !$MY_PUSH`) is unknowable without executing it, and the detector fails open by design.
+- The three structural limitations no phase closes — persistent-shell exported env, non-shell callers, and API pushes (documented in Phase 8 README).
