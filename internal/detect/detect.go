@@ -1,8 +1,6 @@
 package detect
 
 import (
-	"strings"
-
 	"GoPushGuard/internal/hook"
 	"GoPushGuard/internal/shell"
 	"mvdan.cc/sh/v3/syntax"
@@ -181,12 +179,7 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 		}
 
 		// e. Is it a nested shell invocation?
-		baseName := cmdName
-		if idx := strings.LastIndexAny(baseName, "/\\"); idx != -1 {
-			baseName = baseName[idx+1:]
-		}
-		baseName = strings.ToLower(baseName)
-		baseName = strings.TrimSuffix(baseName, ".exe")
+		baseName := normalizeCmd(cmdName)
 
 		switch baseName {
 		case "bash", "sh", "zsh", "dash", "ksh":

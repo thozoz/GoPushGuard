@@ -91,12 +91,5 @@ func Subcommand(args []string, literal []bool) (sub string, rest []string, found
 // IsGit reports whether the command word names the git binary, allowing an
 // absolute or relative path such as /usr/bin/git or C:\Program Files\Git\cmd\git.exe.
 func IsGit(name string) bool {
-	idx := strings.LastIndexAny(name, "/\\")
-	base := name
-	if idx != -1 {
-		base = name[idx+1:]
-	}
-	base = strings.ToLower(base)
-	base = strings.TrimSuffix(base, ".exe")
-	return base == "git"
+	return normalizeCmd(name) == "git"
 }
