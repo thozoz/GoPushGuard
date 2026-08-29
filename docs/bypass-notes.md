@@ -86,6 +86,10 @@ The following patterns are deliberately not caught by this phase:
 - Exported environment from a previous shell command, and any expansion depending on it, remains outside the tool's view — the first of the three structural limitations the README states.
 - Nesting is bounded: `maxShellDepth` for re-parsed bodies and `maxExpandDepth` for command substitution. A chain deeper than that is allowed rather than analyzed.
 
+Concretely: `git $(random)` and `git $UNSET` return `allow`. An expansion whose value cannot be
+determined without running something is left unknown and produces no verdict — the tool never
+substitutes a guess for a value it does not have.
+
 ## Phase 11 (Stage 10) — regression lock
 
 The bypass vectors discovered in black-box testing of v1.0 and closed during Phase 9 (command and exec wrappers) and Phase 10 (embedded parse and expansion) are now locked as regression tests across both execution layers:
