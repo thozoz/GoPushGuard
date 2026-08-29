@@ -1064,3 +1064,137 @@ func TestDetect_NoFalsePositives_Phase9(t *testing.T) {
 		})
 	}
 }
+
+func TestDetect_Expansion(t *testing.T) {
+	tests := []struct {
+		name        string
+		command     string
+		wantDec     string
+		wantPattern string
+		wantSev     string
+		wantRules   []string
+		wantReason  string
+	}{
+		// ASK cases
+		{
+			name:        "g=push; git $g",
+			command:     "g=push; git $g",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "sub=push && git ${sub}",
+			command:     "sub=push && git ${sub}",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "git $(echo push)",
+			command:     "git $(echo push)",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "git `printf push`",
+			command:     "git `printf push`",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "p=push; sudo git $p",
+			command:     "p=push; sudo git $p",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "g='push --force'; git $g",
+			command:     "g='push --force'; git $g",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push",
+			wantSev:     detect.SeverityHigh,
+			wantRules:   []string{detect.RuleForcePush},
+			wantReason:  "Force push detected. Please approve.",
+		},
+
+		// ALLOW cases
+		{
+			name:        "g=status; git $g",
+			command:     "g=status; git $g",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "git $(echo status)",
+			command:     "git $(echo status)",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "git $UNSET",
+			command:     "git $UNSET",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "git $(random)",
+			command:     "git $(random)",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "git $(cat f)",
+			command:     "git $(cat f)",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "FOO=push git status",
+			command:     "FOO=push git status",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "g=push; echo $g",
+			command:     "g=push; echo $g",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := detect.Detect(tt.command)
+			if res.Decision != tt.wantDec {
+				t.Errorf("Detect(%q).Decision = %q, want %q", tt.command, res.Decision, tt.wantDec)
+			}
+			if res.MatchedPattern != tt.wantPattern {
+				t.Errorf("Detect(%q).MatchedPattern = %q, want %q", tt.command, res.MatchedPattern, tt.wantPattern)
+			}
+			if tt.wantSev != "" && res.Severity != tt.wantSev {
+				t.Errorf("Detect(%q).Severity = %q, want %q", tt.command, res.Severity, tt.wantSev)
+			}
+			if tt.wantRules != nil && !reflect.DeepEqual(res.Rules, tt.wantRules) {
+				t.Errorf("Detect(%q).Rules = %v, want %v", tt.command, res.Rules, tt.wantRules)
+			}
+			if tt.wantReason != "" && res.Reason != tt.wantReason {
+				t.Errorf("Detect(%q).Reason = %q, want %q", tt.command, res.Reason, tt.wantReason)
+			}
+		})
+	}
+}
+

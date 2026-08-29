@@ -69,6 +69,8 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 		}
 	}
 
+	scope := make(Scope)
+
 	var (
 		firstTag         string
 		hit              bool
@@ -277,20 +279,32 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 					k := assign.Name.Value
 					if assign.Value == nil {
 						assigns[k] = ""
-					} else if v, okLit := shell.WordLiteral(assign.Value); okLit {
+					} else if v, okLit := ResolveText(assign.Value, scope); okLit {
 						assigns[k] = v
 					}
 				}
 			}
 
-			// b. Bare env assignment prefix without command
+			// b. Bare env assignment prefix without command feeds scope
 			if len(n.Args) == 0 {
+				for _, assign := range n.Assigns {
+					if assign.Name != nil {
+						k := assign.Name.Value
+						if assign.Value == nil {
+							scope[k] = ""
+						} else if v, okLit := ResolveText(assign.Value, scope); okLit {
+							scope[k] = v
+						} else {
+							delete(scope, k)
+						}
+					}
+				}
 				return true
 			}
 
-			// c. Literal arguments
-			vals, lit := shell.WordsLiteral(n.Args)
-			if !lit[0] {
+			// c. Resolve arguments through scope
+			vals, lit := ResolveWords(n.Args, scope)
+			if len(vals) == 0 || !lit[0] {
 				return true
 			}
 
