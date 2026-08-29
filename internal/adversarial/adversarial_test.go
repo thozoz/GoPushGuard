@@ -37,25 +37,41 @@ func normalizeRules(r []string) []string {
 	return r
 }
 
+// assertDetectorScenario runs every spelling of s through detect.DetectIn in a
+// fixture directory and asserts the full evidence tuple.
+func assertDetectorScenario(t *testing.T, series string, s adversarial.Scenario) {
+	t.Helper()
+	dir := setupFixture(t, s.Fixture)
+	commands := append([]string{s.Command}, s.AltCommands...)
+
+	for _, cmd := range commands {
+		res := detect.DetectIn(cmd, detect.Options{Cwd: dir})
+
+		rulesMatch := reflect.DeepEqual(normalizeRules(res.Rules), normalizeRules(s.WantRules))
+		if res.Decision != s.WantDecision ||
+			res.MatchedPattern != s.WantPattern ||
+			res.Severity != s.WantSeverity ||
+			!rulesMatch {
+			t.Errorf("[%s] Scenario %02d (%s) command %q failed:\n  got:  %+v\n  want: Decision=%q, MatchedPattern=%q, Severity=%q, Rules=%v",
+				series, s.Number, s.Title, cmd, res, s.WantDecision, s.WantPattern, s.WantSeverity, s.WantRules)
+		}
+	}
+}
+
 func TestAdversarialScenarios(t *testing.T) {
 	for _, s := range adversarial.Scenarios() {
 		subtestName := fmt.Sprintf("scenario_%02d_%s", s.Number, slug(s.Title))
 		t.Run(subtestName, func(t *testing.T) {
-			dir := setupFixture(t, s.Fixture)
-			commands := append([]string{s.Command}, s.AltCommands...)
+			assertDetectorScenario(t, "v1.0", s)
+		})
+	}
+}
 
-			for _, cmd := range commands {
-				res := detect.DetectIn(cmd, detect.Options{Cwd: dir})
-
-				rulesMatch := reflect.DeepEqual(normalizeRules(res.Rules), normalizeRules(s.WantRules))
-				if res.Decision != s.WantDecision ||
-					res.MatchedPattern != s.WantPattern ||
-					res.Severity != s.WantSeverity ||
-					!rulesMatch {
-					t.Errorf("Scenario %02d (%s) command %q failed:\n  got:  %+v\n  want: Decision=%q, MatchedPattern=%q, Severity=%q, Rules=%v",
-						s.Number, s.Title, cmd, res, s.WantDecision, s.WantPattern, s.WantSeverity, s.WantRules)
-				}
-			}
+func TestV11AdversarialScenarios(t *testing.T) {
+	for _, s := range adversarial.V11Scenarios() {
+		subtestName := fmt.Sprintf("v11_scenario_%02d_%s", s.Number, slug(s.Title))
+		t.Run(subtestName, func(t *testing.T) {
+			assertDetectorScenario(t, "v1.1", s)
 		})
 	}
 }
