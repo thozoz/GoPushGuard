@@ -23,7 +23,10 @@ type Options struct {
 	Cwd string // the directory the command will run in; empty means no file aliases
 }
 
-const maxShellDepth = 5
+const (
+	maxShellDepth  = 5
+	maxWrapperHops = 5
+)
 
 // Detect parses cmd and reports whether any command in it is a git push.
 // It evaluates inline config only and assumes no repository working directory.
@@ -107,8 +110,9 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 		}
 	}
 
-	inspect := func(vals []string, lit []bool, assigns map[string]string, wrapTag string) {
-		if len(vals) == 0 || !lit[0] {
+	var inspect func(vals []string, lit []bool, assigns map[string]string, wrapTag string, hops int)
+	inspect = func(vals []string, lit []bool, assigns map[string]string, wrapTag string, hops int) {
+		if len(vals) == 0 || !lit[0] || hops > maxWrapperHops {
 			return
 		}
 		cmdName := vals[0]
@@ -195,6 +199,19 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 					break
 				}
 			}
+			return
+		}
+
+		// f. Is it a command wrapper?
+		if IsWrapper(cmdName) {
+			if rest, restLit, ok := Unwrap(cmdName, vals[1:], lit[1:]); ok {
+				nextTag := wrapTag
+				if nextTag == "" {
+					nextTag = "ast:git-push-wrapper"
+				}
+				inspect(rest, restLit, nil, nextTag, hops+1)
+			}
+			return
 		}
 	}
 
@@ -228,7 +245,7 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 			return true
 		}
 
-		inspect(vals, lit, assigns, "")
+		inspect(vals, lit, assigns, "", 0)
 		return true
 	})
 

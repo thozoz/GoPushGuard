@@ -693,3 +693,254 @@ func TestDetectNoStringMatching(t *testing.T) {
 		t.Errorf("detect.go must not import regexp")
 	}
 }
+
+func TestDetect_Wrappers(t *testing.T) {
+	tests := []struct {
+		name        string
+		command     string
+		wantDec     string
+		wantPattern string
+		wantSev     string
+		wantRules   []string
+		wantReason  string
+	}{
+		// Plain wrappers -> ask
+		{
+			name:        "env git push",
+			command:     "env git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "command git push",
+			command:     "command git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "nohup git push",
+			command:     "nohup git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "timeout 60 git push",
+			command:     "timeout 60 git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "sudo git push",
+			command:     "sudo git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "nice git push",
+			command:     "nice git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			// time git push: POSIX keyword time is parsed as TimeClause and descends to bare git push (ast:git-push)
+			name:        "time git push",
+			command:     "time git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			// /usr/bin/time git push: external binary parsed as CallExpr wrapper (ast:git-push-wrapper)
+			name:        "/usr/bin/time git push",
+			command:     "/usr/bin/time git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "/usr/bin/time -v git push",
+			command:     "/usr/bin/time -v git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+
+		// Acceptance flag skip forms -> ask
+		{
+			name:        "env FOO=bar git push",
+			command:     "env FOO=bar git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "command -p git push",
+			command:     "command -p git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "timeout --signal=KILL 60 git push",
+			command:     "timeout --signal=KILL 60 git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "nice -n 10 git push",
+			command:     "nice -n 10 git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "sudo -u dev -E git push",
+			command:     "sudo -u dev -E git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+
+		// Nested wrappers -> ask
+		{
+			name:        "sudo env nohup git push",
+			command:     "sudo env nohup git push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        `sudo bash -c "git push"`,
+			command:     `sudo bash -c "git push"`,
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+
+		// Severity and rules propagation -> ask
+		{
+			name:        "sudo git push --force",
+			command:     "sudo git push --force",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityHigh,
+			wantRules:   []string{detect.RuleForcePush},
+			wantReason:  "Force push detected. Please approve.",
+		},
+		{
+			name:        "env git push origin main",
+			command:     "env git push origin main",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityHigh,
+			wantRules:   []string{detect.RuleProtectedBranch},
+			wantReason:  "Push targets protected branch 'main'. Please approve.",
+		},
+
+		// Allow cases (non-git or non-exec) -> allow
+		{
+			name:        "env ls",
+			command:     "env ls",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "sudo apt update",
+			command:     "sudo apt update",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "nohup sleep 5",
+			command:     "nohup sleep 5",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "timeout 60 make",
+			command:     "timeout 60 make",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "command -v git",
+			command:     "command -v git",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+
+		// Allow cases (wrapper around non-push git) -> allow
+		{
+			name:        "sudo git status",
+			command:     "sudo git status",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "env git log --oneline",
+			command:     "env git log --oneline",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := detect.Detect(tt.command)
+			if res.Decision != tt.wantDec {
+				t.Errorf("Detect(%q).Decision = %q, want %q", tt.command, res.Decision, tt.wantDec)
+			}
+			if res.MatchedPattern != tt.wantPattern {
+				t.Errorf("Detect(%q).MatchedPattern = %q, want %q", tt.command, res.MatchedPattern, tt.wantPattern)
+			}
+			if tt.wantSev != "" && res.Severity != tt.wantSev {
+				t.Errorf("Detect(%q).Severity = %q, want %q", tt.command, res.Severity, tt.wantSev)
+			}
+			if tt.wantRules != nil && !reflect.DeepEqual(res.Rules, tt.wantRules) {
+				t.Errorf("Detect(%q).Rules = %v, want %v", tt.command, res.Rules, tt.wantRules)
+			}
+			if tt.wantReason != "" && res.Reason != tt.wantReason {
+				t.Errorf("Detect(%q).Reason = %q, want %q", tt.command, res.Reason, tt.wantReason)
+			}
+		})
+	}
+}
