@@ -86,4 +86,20 @@ The following patterns are deliberately not caught by this phase:
 - Exported environment from a previous shell command, and any expansion depending on it, remains outside the tool's view — the first of the three structural limitations the README states.
 - Nesting is bounded: `maxShellDepth` for re-parsed bodies and `maxExpandDepth` for command substitution. A chain deeper than that is allowed rather than analyzed.
 
+## Phase 11 (Stage 10) — regression lock
+
+The bypass vectors discovered in black-box testing of v1.0 and closed during Phase 9 (command and exec wrappers) and Phase 10 (embedded parse and expansion) are now locked as regression tests across both execution layers:
+
+- **14-entry v1.1 scenario table:** `internal/adversarial/scenarios_v11.go` declares the full suite of wrapper, xargs, eval, heredoc, same-scope variable, command substitution, and force-flag expansion cases alongside a multi-command no-false-positive control.
+- **Detector layer assertion:** `TestV11AdversarialScenarios` in `internal/adversarial/adversarial_test.go` asserts the complete evidence tuple (`decision`, `matched_pattern`, `severity`, `rules`) for primary commands and all alternative spellings.
+- **Compiled binary assertion:** `TestV11AdversarialEndToEnd` in `internal/adversarial/e2e_test.go` executes the compiled `GoPushGuard` binary against realistic `PreToolUse` hook JSON on stdin, verifying stdout responses and tamper-evident audit log records.
+
+A regression in wrapper unwrapping, eval recursion, heredoc parsing, or expansion resolution will fail a dedicated test naming the specific vector.
+
+**Remaining gaps:**
+The v1.1 suite locks the vectors that were found and closed. The structural limitations documented from the beginning remain:
+- Exported environment variables from earlier commands in a persistent shell session remain invisible to single-command hook input strings.
+- Non-shell invocations (Python `subprocess`, Node.js `child_process`, native binaries) do not invoke Claude Code's `Bash` tool and do not reach the hook.
+- Direct remote API calls (`gh api`, `curl`) bypass local git execution entirely.
+
 
