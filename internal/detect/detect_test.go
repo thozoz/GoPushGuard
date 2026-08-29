@@ -1035,3 +1035,32 @@ func TestDetect_Xargs(t *testing.T) {
 		})
 	}
 }
+
+func TestDetect_NoFalsePositives_Phase9(t *testing.T) {
+	commands := []string{
+		"sudo apt-get install -y build-essential",
+		"env NODE_ENV=production npm run build",
+		"timeout 30 go test ./...",
+		"nice -n 19 make -j4",
+		"nohup ./server &",
+		"command -v git",
+		"time go build ./...",
+		"find . -name '*.go' | xargs gofmt -l",
+		"git status | xargs echo",
+		"echo push",
+		"sudo -u postgres psql",
+		"env",
+	}
+
+	for _, cmd := range commands {
+		t.Run(cmd, func(t *testing.T) {
+			res := detect.Detect(cmd)
+			if res.Decision != hook.DecisionAllow {
+				t.Errorf("Detect(%q).Decision = %q, want %q (reason: %q)", cmd, res.Decision, hook.DecisionAllow, res.Reason)
+			}
+			if res.MatchedPattern != "" {
+				t.Errorf("Detect(%q).MatchedPattern = %q, want empty", cmd, res.MatchedPattern)
+			}
+		})
+	}
+}
