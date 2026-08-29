@@ -1198,3 +1198,125 @@ func TestDetect_Expansion(t *testing.T) {
 	}
 }
 
+func TestDetect_Eval(t *testing.T) {
+	tests := []struct {
+		name        string
+		command     string
+		wantDec     string
+		wantPattern string
+		wantSev     string
+		wantRules   []string
+		wantReason  string
+	}{
+		// ASK cases
+		{
+			name:        `eval "git push"`,
+			command:     `eval "git push"`,
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-eval",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        `eval 'git -C . push'`,
+			command:     `eval 'git -C . push'`,
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-eval",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        `eval "git push --force"`,
+			command:     `eval "git push --force"`,
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-eval",
+			wantSev:     detect.SeverityHigh,
+			wantRules:   []string{detect.RuleForcePush},
+			wantReason:  "Force push detected. Please approve.",
+		},
+		{
+			name:        `g=push; eval "git $g"`,
+			command:     `g=push; eval "git $g"`,
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-eval",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        `sudo eval "git push"`,
+			command:     `sudo eval "git push"`,
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-wrapper",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        `eval "bash -c 'git push'"`,
+			command:     `eval "bash -c 'git push'"`,
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-eval",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+
+		// ALLOW cases
+		{
+			name:        `eval "git status"`,
+			command:     `eval "git status"`,
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        `eval $CMD`,
+			command:     `eval $CMD`,
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        `eval ""`,
+			command:     `eval ""`,
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        `eval alone`,
+			command:     `eval`,
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        `eval "ls -la"`,
+			command:     `eval "ls -la"`,
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := detect.Detect(tt.command)
+			if res.Decision != tt.wantDec {
+				t.Errorf("Detect(%q).Decision = %q, want %q", tt.command, res.Decision, tt.wantDec)
+			}
+			if res.MatchedPattern != tt.wantPattern {
+				t.Errorf("Detect(%q).MatchedPattern = %q, want %q", tt.command, res.MatchedPattern, tt.wantPattern)
+			}
+			if tt.wantSev != "" && res.Severity != tt.wantSev {
+				t.Errorf("Detect(%q).Severity = %q, want %q", tt.command, res.Severity, tt.wantSev)
+			}
+			if tt.wantRules != nil && !reflect.DeepEqual(res.Rules, tt.wantRules) {
+				t.Errorf("Detect(%q).Rules = %v, want %v", tt.command, res.Rules, tt.wantRules)
+			}
+			if tt.wantReason != "" && res.Reason != tt.wantReason {
+				t.Errorf("Detect(%q).Reason = %q, want %q", tt.command, res.Reason, tt.wantReason)
+			}
+		})
+	}
+}
+
+

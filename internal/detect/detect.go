@@ -186,10 +186,28 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 			return
 		}
 
-		// e. Is it a nested shell invocation?
+		// e. Is it a nested shell invocation or eval?
 		baseName := normalizeCmd(cmdName)
 
 		switch baseName {
+		case "eval":
+			if len(vals) > 1 {
+				for i := 1; i < len(vals); i++ {
+					if !lit[i] {
+						return
+					}
+				}
+				script := strings.TrimSpace(strings.Join(vals[1:], " "))
+				if script == "" {
+					return
+				}
+				inner := detectDepth(script, depth+1, opts)
+				if inner.Decision == hook.DecisionAsk {
+					mergeVerdict(emitTag("ast:git-push-eval"), inner.Severity, inner.Rules, inner.Reason)
+				}
+			}
+			return
+
 		case "bash", "sh", "zsh", "dash", "ksh":
 			for i := 1; i < len(vals); i++ {
 				if lit[i] && vals[i] == "-c" {
