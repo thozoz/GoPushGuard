@@ -109,6 +109,102 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 		}
 	}
 
+	inspect := func(vals []string, lit []bool, assigns map[string]string, wrapTag string) {
+		if len(vals) == 0 || !lit[0] {
+			return
+		}
+		cmdName := vals[0]
+
+		emitTag := func(defaultTag string) string {
+			if wrapTag != "" {
+				return wrapTag
+			}
+			return defaultTag
+		}
+
+		// d. Is it git?
+		if IsGit(cmdName) {
+			inline := InlineConfig(vals[1:], lit[1:], assigns)
+			sub, rest, found := Subcommand(vals[1:], lit[1:])
+			if !found {
+				return
+			}
+			if sub == "push" {
+				restLit := lit[len(vals)-len(rest):]
+				p := AnalyzePush(rest, restLit)
+				hb := ""
+				if len(p.Branches) == 0 && !p.AllBranches && !p.TagsOnly && !p.Unknown {
+					hb = getHeadBranch()
+				}
+				v := Classify(p, hb)
+				mergeVerdict(emitTag("ast:git-push"), v.Severity, v.Rules, v.Reason)
+				return
+			}
+
+			// Lazy load file aliases once per detectDepth call when a git command
+			// with a non-push subcommand is encountered.
+			if fileAliases == nil {
+				if opts.Cwd != "" {
+					fileAliases = FileAliases(opts.Cwd)
+				} else {
+					fileAliases = make(map[string]string)
+				}
+			}
+
+			cfg := MergeConfig(fileAliases, inline)
+			res := ResolveAlias(cfg, sub, rest)
+
+			if res.Subcommand == "push" {
+				tag := "ast:git-push"
+				if res.Hops > 0 {
+					tag = "ast:git-push-alias"
+				}
+				p := AnalyzePush(res.Rest, nil)
+				hb := ""
+				if len(p.Branches) == 0 && !p.AllBranches && !p.TagsOnly && !p.Unknown {
+					hb = getHeadBranch()
+				}
+				v := Classify(p, hb)
+				mergeVerdict(emitTag(tag), v.Severity, v.Rules, v.Reason)
+				return
+			}
+
+			if res.Shell != "" {
+				inner := detectDepth(res.Shell, depth+1, opts)
+				if inner.Decision == hook.DecisionAsk {
+					mergeVerdict(emitTag("ast:git-push-shell-alias"), inner.Severity, inner.Rules, inner.Reason)
+				}
+				return
+			}
+
+			return
+		}
+
+		// e. Is it a nested shell invocation?
+		baseName := cmdName
+		if idx := strings.LastIndexAny(baseName, "/\\"); idx != -1 {
+			baseName = baseName[idx+1:]
+		}
+		baseName = strings.ToLower(baseName)
+		baseName = strings.TrimSuffix(baseName, ".exe")
+
+		switch baseName {
+		case "bash", "sh", "zsh", "dash", "ksh":
+			for i := 1; i < len(vals); i++ {
+				if lit[i] && vals[i] == "-c" {
+					if i+1 < len(vals) && lit[i+1] {
+						script := vals[i+1]
+						inner := detectDepth(script, depth+1, opts)
+						if inner.Decision == hook.DecisionAsk {
+							mergeVerdict(emitTag("ast:git-push-nested-shell"), inner.Severity, inner.Rules, inner.Reason)
+						}
+					}
+					break
+				}
+			}
+		}
+	}
+
 	syntax.Walk(file, func(node syntax.Node) bool {
 		ce, ok := node.(*syntax.CallExpr)
 		if !ok {
@@ -138,90 +234,8 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 		if !lit[0] {
 			return true
 		}
-		cmdName := vals[0]
 
-		// d. Is it git?
-		if IsGit(cmdName) {
-			inline := InlineConfig(vals[1:], lit[1:], assigns)
-			sub, rest, found := Subcommand(vals[1:], lit[1:])
-			if !found {
-				return true
-			}
-			if sub == "push" {
-				restLit := lit[len(vals)-len(rest):]
-				p := AnalyzePush(rest, restLit)
-				hb := ""
-				if len(p.Branches) == 0 && !p.AllBranches && !p.TagsOnly && !p.Unknown {
-					hb = getHeadBranch()
-				}
-				v := Classify(p, hb)
-				mergeVerdict("ast:git-push", v.Severity, v.Rules, v.Reason)
-				return true
-			}
-
-			// Lazy load file aliases once per detectDepth call when a git command
-			// with a non-push subcommand is encountered.
-			if fileAliases == nil {
-				if opts.Cwd != "" {
-					fileAliases = FileAliases(opts.Cwd)
-				} else {
-					fileAliases = make(map[string]string)
-				}
-			}
-
-			cfg := MergeConfig(fileAliases, inline)
-			res := ResolveAlias(cfg, sub, rest)
-
-			if res.Subcommand == "push" {
-				tag := "ast:git-push"
-				if res.Hops > 0 {
-					tag = "ast:git-push-alias"
-				}
-				p := AnalyzePush(res.Rest, nil)
-				hb := ""
-				if len(p.Branches) == 0 && !p.AllBranches && !p.TagsOnly && !p.Unknown {
-					hb = getHeadBranch()
-				}
-				v := Classify(p, hb)
-				mergeVerdict(tag, v.Severity, v.Rules, v.Reason)
-				return true
-			}
-
-			if res.Shell != "" {
-				inner := detectDepth(res.Shell, depth+1, opts)
-				if inner.Decision == hook.DecisionAsk {
-					mergeVerdict("ast:git-push-shell-alias", inner.Severity, inner.Rules, inner.Reason)
-				}
-				return true
-			}
-
-			return true
-		}
-
-		// e. Is it a nested shell invocation?
-		baseName := cmdName
-		if idx := strings.LastIndexAny(baseName, "/\\"); idx != -1 {
-			baseName = baseName[idx+1:]
-		}
-		baseName = strings.ToLower(baseName)
-		baseName = strings.TrimSuffix(baseName, ".exe")
-
-		switch baseName {
-		case "bash", "sh", "zsh", "dash", "ksh":
-			for i := 1; i < len(vals); i++ {
-				if lit[i] && vals[i] == "-c" {
-					if i+1 < len(vals) && lit[i+1] {
-						script := vals[i+1]
-						inner := detectDepth(script, depth+1, opts)
-						if inner.Decision == hook.DecisionAsk {
-							mergeVerdict("ast:git-push-nested-shell", inner.Severity, inner.Rules, inner.Reason)
-						}
-					}
-					break
-				}
-			}
-		}
-
+		inspect(vals, lit, assigns, "")
 		return true
 	})
 
