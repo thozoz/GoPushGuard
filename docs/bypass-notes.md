@@ -76,3 +76,14 @@ The following patterns are deliberately not caught by this phase:
 - The branch a bare push lands on is read from `.git/HEAD` in the hook's working directory, so `-C otherrepo push` is classified against the wrong HEAD — the same limitation Phase 4 recorded for config files.
 - `push.default` and configured upstream refspecs are not read, so a bare push whose upstream is not the current branch's namesake is classified by HEAD alone.
 
+## Phase 10 (Stage 9) — remaining gaps
+
+The following patterns are deliberately not caught by this phase:
+
+- Parameter expansion resolves only the plain `$name` / `${name}` form against assignments made earlier in the same parsed script. Default-value, length, substring, replacement and indirect forms are refused rather than approximated.
+- Command substitution resolves only literal `echo` and `printf` producers, the same bound the xargs path uses. Any other program's output is unknowable without running it.
+- A value assigned in an outer script is not visible inside a `bash -c`, `eval` or heredoc body, because each body is parsed as its own script with its own scope.
+- Exported environment from a previous shell command, and any expansion depending on it, remains outside the tool's view — the first of the three structural limitations the README states.
+- Nesting is bounded: `maxShellDepth` for re-parsed bodies and `maxExpandDepth` for command substitution. A chain deeper than that is allowed rather than analyzed.
+
+

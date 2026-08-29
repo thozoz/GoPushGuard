@@ -1431,5 +1431,66 @@ func TestDetect_Heredoc(t *testing.T) {
 	}
 }
 
+// TestDetect_NoFalsePositives_Phase10 guards the expansion and embedded script boundaries.
+// Every entry is a command a developer might plausibly run, and an ask on any of them
+// is the false-positive failure mode that gets the tool uninstalled.
+func TestDetect_NoFalsePositives_Phase10(t *testing.T) {
+	commands := []string{
+		// Unresolvable expansions
+		"git $UNSET",
+		"git ${UNSET}",
+		"git $(random)",
+		"git $(cat f)",
+		"git $(ls | head -1)",
+		"git $(FOO=1 echo push)",
+		"git $(echo push; echo x)",
 
+		// Refused parameter forms even when variable is in scope
+		"g=push; git ${g:-status}",
+		"g=push; git ${#g}",
+		"g=push; git ${g/pu/PU}",
+		"g=push; git ${!g}",
 
+		// Stale and overwritten values
+		"g=push; g=status; git $g",
+		"g=push; g=$(random); git $g",
+
+		// Scope does not leak across a re-parse boundary
+		"g=push; bash -c 'git $g'",
+		"g=push; eval 'git $g'",
+
+		// Not a shell, not a script
+		"cat <<'EOS'\ngit push\nEOS",
+		`echo "git push"`,
+		"grep push file.txt",
+
+		// Eval and heredoc negatives
+		`eval "git status"`,
+		`eval $CMD`,
+		`eval ""`,
+		`eval`,
+		`eval "ls -la"`,
+		"bash <<'EOS'\ngit status\nEOS",
+		"bash <<'EOS'\nls -la\nEOS",
+		"bash -c 'git status' <<'EOS'\ngit push\nEOS",
+		"bash script.sh <<'EOS'\ngit push\nEOS",
+	}
+
+	for _, cmd := range commands {
+		t.Run(cmd, func(t *testing.T) {
+			res := detect.Detect(cmd)
+			if res.Decision != hook.DecisionAllow {
+				t.Errorf("Detect(%q).Decision = %q, want %q (reason: %q)", cmd, res.Decision, hook.DecisionAllow, res.Reason)
+			}
+			if res.MatchedPattern != "" {
+				t.Errorf("Detect(%q).MatchedPattern = %q, want empty", cmd, res.MatchedPattern)
+			}
+			if res.Severity != "" {
+				t.Errorf("Detect(%q).Severity = %q, want empty", cmd, res.Severity)
+			}
+			if len(res.Rules) != 0 {
+				t.Errorf("Detect(%q).Rules = %v, want empty", cmd, res.Rules)
+			}
+		})
+	}
+}
