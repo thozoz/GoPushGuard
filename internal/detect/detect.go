@@ -268,19 +268,71 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 		case *syntax.Stmt:
 			if ce, ok := n.Cmd.(*syntax.CallExpr); ok && len(ce.Args) > 0 {
 				for _, redir := range n.Redirs {
-					if redir.Op == syntax.WordHdoc && redir.Word != nil {
-						if text, okLit := shell.WordLiteral(redir.Word); okLit {
+					var bodyWord *syntax.Word
+					switch redir.Op {
+					case syntax.Hdoc, syntax.DashHdoc:
+						bodyWord = redir.Hdoc
+					case syntax.WordHdoc:
+						bodyWord = redir.Word
+					default:
+						continue
+					}
+					if bodyWord == nil {
+						continue
+					}
+
+					vals, lit := ResolveWords(ce.Args, scope)
+					if len(vals) == 0 || !lit[0] {
+						continue
+					}
+					cmdWord := normalizeCmd(vals[0])
+
+					// 1. xargs <<< "here-string"
+					if cmdWord == "xargs" && redir.Op == syntax.WordHdoc {
+						if text, okLit := ResolveText(bodyWord, scope); okLit {
 							words := strings.Fields(text)
-							vals, lit := shell.WordsLiteral(ce.Args)
-							if lit[0] && normalizeCmd(vals[0]) == "xargs" {
-								if rest, restLit, okXargs := XargsCommand(vals[1:], lit[1:]); okXargs {
-									fullArgs := append(append([]string(nil), rest...), words...)
-									fullLit := make([]bool, len(fullArgs))
-									copy(fullLit, restLit)
-									for j := len(rest); j < len(fullArgs); j++ {
-										fullLit[j] = true
-									}
-									inspect(fullArgs, fullLit, nil, "ast:git-push-xargs", 0)
+							if rest, restLit, okXargs := XargsCommand(vals[1:], lit[1:]); okXargs {
+								fullArgs := append(append([]string(nil), rest...), words...)
+								fullLit := make([]bool, len(fullArgs))
+								copy(fullLit, restLit)
+								for j := len(rest); j < len(fullArgs); j++ {
+									fullLit[j] = true
+								}
+								inspect(fullArgs, fullLit, nil, "ast:git-push-xargs", 0)
+							}
+						}
+						continue
+					}
+
+					// 2. Shell reading script from heredoc or here-string stdin
+					switch cmdWord {
+					case "bash", "sh", "zsh", "dash", "ksh":
+						// In `bash -c 'cmd' <<EOF ... EOF`, the heredoc is stdin data for
+						// `cmd`, not the script source; inspect already handles the -c script.
+						// Also require that the argv holds no script file operand.
+						hasDashC := false
+						hasScriptFile := false
+						for i := 1; i < len(vals); i++ {
+							if !lit[i] {
+								hasScriptFile = true
+								break
+							}
+							tok := vals[i]
+							if tok == "-c" {
+								hasDashC = true
+								break
+							}
+							if !strings.HasPrefix(tok, "-") {
+								hasScriptFile = true
+								break
+							}
+						}
+
+						if !hasDashC && !hasScriptFile {
+							if body, okText := ResolveText(bodyWord, scope); okText {
+								inner := detectDepth(body, depth+1, opts)
+								if inner.Decision == hook.DecisionAsk {
+									mergeVerdict("ast:git-push-heredoc", inner.Severity, inner.Rules, inner.Reason)
 								}
 							}
 						}

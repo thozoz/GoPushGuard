@@ -1319,4 +1319,117 @@ func TestDetect_Eval(t *testing.T) {
 	}
 }
 
+func TestDetect_Heredoc(t *testing.T) {
+	tests := []struct {
+		name        string
+		command     string
+		wantDec     string
+		wantPattern string
+		wantSev     string
+		wantRules   []string
+		wantReason  string
+	}{
+		// ASK cases
+		{
+			name:        "bash quoted delimiter heredoc",
+			command:     "bash <<'EOS'\ngit push\nEOS",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-heredoc",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "sh dash heredoc with tab",
+			command:     "sh <<-EOS\n\tgit push\nEOS",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-heredoc",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "bash unquoted delimiter heredoc",
+			command:     "bash <<EOS\ngit push\nEOS",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-heredoc",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "bash here-string",
+			command:     `bash <<< "git push"`,
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-heredoc",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "bash multi-line heredoc with force push",
+			command:     "bash <<'EOS'\ncd /tmp\ngit push --force\nEOS",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-heredoc",
+			wantSev:     detect.SeverityHigh,
+			wantRules:   []string{detect.RuleForcePush},
+			wantReason:  "Force push detected. Please approve.",
+		},
+
+		// ALLOW cases
+		{
+			name:        "bash heredoc non-push",
+			command:     "bash <<'EOS'\ngit status\nEOS",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "bash heredoc arbitrary command",
+			command:     "bash <<'EOS'\nls -la\nEOS",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "cat heredoc mentioning git push",
+			command:     "cat <<'EOS'\ngit push\nEOS",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "bash -c script with heredoc data",
+			command:     "bash -c 'git status' <<'EOS'\ngit push\nEOS",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "bash script file with heredoc data",
+			command:     "bash script.sh <<'EOS'\ngit push\nEOS",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := detect.Detect(tt.command)
+			if res.Decision != tt.wantDec {
+				t.Errorf("Detect(%q).Decision = %q, want %q", tt.command, res.Decision, tt.wantDec)
+			}
+			if res.MatchedPattern != tt.wantPattern {
+				t.Errorf("Detect(%q).MatchedPattern = %q, want %q", tt.command, res.MatchedPattern, tt.wantPattern)
+			}
+			if tt.wantSev != "" && res.Severity != tt.wantSev {
+				t.Errorf("Detect(%q).Severity = %q, want %q", tt.command, res.Severity, tt.wantSev)
+			}
+			if tt.wantRules != nil && !reflect.DeepEqual(res.Rules, tt.wantRules) {
+				t.Errorf("Detect(%q).Rules = %v, want %v", tt.command, res.Rules, tt.wantRules)
+			}
+			if tt.wantReason != "" && res.Reason != tt.wantReason {
+				t.Errorf("Detect(%q).Reason = %q, want %q", tt.command, res.Reason, tt.wantReason)
+			}
+		})
+	}
+}
+
+
 
