@@ -1,6 +1,8 @@
 package detect
 
 import (
+	"strings"
+
 	"GoPushGuard/internal/hook"
 	"GoPushGuard/internal/shell"
 	"mvdan.cc/sh/v3/syntax"
@@ -216,36 +218,86 @@ func detectDepth(cmd string, depth int, opts Options) Result {
 	}
 
 	syntax.Walk(file, func(node syntax.Node) bool {
-		ce, ok := node.(*syntax.CallExpr)
-		if !ok {
-			return true
-		}
-
-		// a. Build assigns map from same-line prefix
-		assigns := make(map[string]string)
-		for _, assign := range ce.Assigns {
-			if assign.Name != nil {
-				k := assign.Name.Value
-				if assign.Value == nil {
-					assigns[k] = ""
-				} else if v, okLit := shell.WordLiteral(assign.Value); okLit {
-					assigns[k] = v
+		switch n := node.(type) {
+		case *syntax.BinaryCmd:
+			if n.Op == syntax.Pipe && n.X != nil && n.Y != nil {
+				leftStmt := n.X
+				rightStmt := n.Y
+				if rightCE, okRCE := rightStmt.Cmd.(*syntax.CallExpr); okRCE && len(rightCE.Args) > 0 {
+					rightVals, rightLit := shell.WordsLiteral(rightCE.Args)
+					if rightLit[0] && normalizeCmd(rightVals[0]) == "xargs" {
+						if leftCE, okLCE := leftStmt.Cmd.(*syntax.CallExpr); okLCE && len(leftCE.Args) > 0 {
+							leftVals, leftLit := shell.WordsLiteral(leftCE.Args)
+							if words, okStatic := StaticOutput(leftVals, leftLit); okStatic {
+								if rest, restLit, okXargs := XargsCommand(rightVals[1:], rightLit[1:]); okXargs {
+									fullArgs := append(append([]string(nil), rest...), words...)
+									fullLit := make([]bool, len(fullArgs))
+									copy(fullLit, restLit)
+									for j := len(rest); j < len(fullArgs); j++ {
+										fullLit[j] = true
+									}
+									inspect(fullArgs, fullLit, nil, "ast:git-push-xargs", 0)
+								}
+							}
+						}
+					}
 				}
 			}
-		}
+			return true
 
-		// b. Bare env assignment prefix without command
-		if len(ce.Args) == 0 {
+		case *syntax.Stmt:
+			if ce, ok := n.Cmd.(*syntax.CallExpr); ok && len(ce.Args) > 0 {
+				for _, redir := range n.Redirs {
+					if redir.Op == syntax.WordHdoc && redir.Word != nil {
+						if text, okLit := shell.WordLiteral(redir.Word); okLit {
+							words := strings.Fields(text)
+							vals, lit := shell.WordsLiteral(ce.Args)
+							if lit[0] && normalizeCmd(vals[0]) == "xargs" {
+								if rest, restLit, okXargs := XargsCommand(vals[1:], lit[1:]); okXargs {
+									fullArgs := append(append([]string(nil), rest...), words...)
+									fullLit := make([]bool, len(fullArgs))
+									copy(fullLit, restLit)
+									for j := len(rest); j < len(fullArgs); j++ {
+										fullLit[j] = true
+									}
+									inspect(fullArgs, fullLit, nil, "ast:git-push-xargs", 0)
+								}
+							}
+						}
+					}
+				}
+			}
+			return true
+
+		case *syntax.CallExpr:
+			// a. Build assigns map from same-line prefix
+			assigns := make(map[string]string)
+			for _, assign := range n.Assigns {
+				if assign.Name != nil {
+					k := assign.Name.Value
+					if assign.Value == nil {
+						assigns[k] = ""
+					} else if v, okLit := shell.WordLiteral(assign.Value); okLit {
+						assigns[k] = v
+					}
+				}
+			}
+
+			// b. Bare env assignment prefix without command
+			if len(n.Args) == 0 {
+				return true
+			}
+
+			// c. Literal arguments
+			vals, lit := shell.WordsLiteral(n.Args)
+			if !lit[0] {
+				return true
+			}
+
+			inspect(vals, lit, assigns, "", 0)
 			return true
 		}
 
-		// c. Literal arguments
-		vals, lit := shell.WordsLiteral(ce.Args)
-		if !lit[0] {
-			return true
-		}
-
-		inspect(vals, lit, assigns, "", 0)
 		return true
 	})
 

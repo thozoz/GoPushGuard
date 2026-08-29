@@ -944,3 +944,94 @@ func TestDetect_Wrappers(t *testing.T) {
 		})
 	}
 }
+
+func TestDetect_Xargs(t *testing.T) {
+	tests := []struct {
+		name        string
+		command     string
+		wantDec     string
+		wantPattern string
+		wantSev     string
+		wantRules   []string
+		wantReason  string
+	}{
+		// ASK cases
+		{
+			name:        "echo push | xargs git",
+			command:     "echo push | xargs git",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-xargs",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "xargs git <<< push",
+			command:     "xargs git <<< push",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-xargs",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "echo push | xargs -r -n1 git",
+			command:     "echo push | xargs -r -n1 git",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-xargs",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+		{
+			name:        "echo push | xargs sudo git",
+			command:     "echo push | xargs sudo git",
+			wantDec:     hook.DecisionAsk,
+			wantPattern: "ast:git-push-xargs",
+			wantSev:     detect.SeverityMedium,
+			wantRules:   nil,
+			wantReason:  detect.AskReason,
+		},
+
+		// ALLOW cases
+		{
+			name:        "echo status | xargs git",
+			command:     "echo status | xargs git",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "ls | xargs git add",
+			command:     "ls | xargs git add",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+		{
+			name:        "cat file | xargs git",
+			command:     "cat file | xargs git",
+			wantDec:     hook.DecisionAllow,
+			wantPattern: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res := detect.Detect(tt.command)
+			if res.Decision != tt.wantDec {
+				t.Errorf("Detect(%q).Decision = %q, want %q", tt.command, res.Decision, tt.wantDec)
+			}
+			if res.MatchedPattern != tt.wantPattern {
+				t.Errorf("Detect(%q).MatchedPattern = %q, want %q", tt.command, res.MatchedPattern, tt.wantPattern)
+			}
+			if tt.wantSev != "" && res.Severity != tt.wantSev {
+				t.Errorf("Detect(%q).Severity = %q, want %q", tt.command, res.Severity, tt.wantSev)
+			}
+			if tt.wantRules != nil && !reflect.DeepEqual(res.Rules, tt.wantRules) {
+				t.Errorf("Detect(%q).Rules = %v, want %v", tt.command, res.Rules, tt.wantRules)
+			}
+			if tt.wantReason != "" && res.Reason != tt.wantReason {
+				t.Errorf("Detect(%q).Reason = %q, want %q", tt.command, res.Reason, tt.wantReason)
+			}
+		})
+	}
+}
