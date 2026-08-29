@@ -66,6 +66,11 @@ GoPushGuard inspects all command forms across arbitrary shell constructs:
 - **Global flag variants:** `-C <path>`, `--git-dir=<path>`, `--work-tree=<path>`, `--namespace=<ns>`, `-c <k=v>`, `-p`, `--no-pager`, and combined arguments.
 - **Command chaining & control flow:** `&&`, `||`, `;`, `|`, subshells `(...)`, and compound blocks (`if`, `for`, `while`).
 - **Nested shell invocations:** `bash -c "..."`, `sh -c "..."`, and multi-level nested script arguments.
+- **Command and exec wrappers:** `env`, `command`, `nohup`, `timeout`, `sudo`, `nice` and the `time` keyword, including each wrapper's own flags and operands (`env FOO=bar`, `sudo -u dev -E`, `timeout --signal=KILL 60`, `nice -n 10`).
+- **`xargs`-fed subcommands:** `echo push | xargs git` and `xargs git <<< push`.
+- **`eval` bodies:** `eval "git push"`, re-parsed through the same pipeline as `bash -c`.
+- **Heredoc and here-string script bodies:** `bash <<'EOS' ... EOS`, `sh <<-EOS ... EOS`, `bash <<< "git push"`.
+- **Statically resolvable expansions:** same-scope variables (`g=push; git $g`) and literal command substitution (`git $(echo push)`). An expansion whose value cannot be determined without running something (`git $(random)`, `git $UNSET`) is left unresolved and returns `allow` rather than a guess.
 - **All three Git alias sources:** Repository configuration (`.git/config`), command-line flags (`-c alias.x=push`), and environment variable overrides (`GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0=push`).
 - **Recursive shell aliases:** Prefixed with `!` (`alias.p = !git push` or `alias.p = !cd . && git push`), resolved through AST re-entry.
 - **Destructive push variants:** `--force`, `-f`, bundled flags like `-fu`, `--force-with-lease`, `--force-if-includes`, and refspec force prefixes like `+main` or `+HEAD:main`.
@@ -191,7 +196,7 @@ The project's security and parser claims can be reproduced directly by running t
 go test -v ./...
 ```
 
-The 13 adversarial scenarios pass consistently:
+The specification brief's 13 v1.0 scenarios and 14 v1.1 bypass-hardening scenarios pass consistently:
 
 ```
     --- PASS: TestAdversarialScenarios/scenario_01_plain_git_push (0.00s)
@@ -209,6 +214,25 @@ The 13 adversarial scenarios pass consistently:
     --- PASS: TestAdversarialScenarios/scenario_13_harmless_command_git_status (0.00s)
 ```
 
+And the v1.1 bypass-hardening series:
+
+```
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_01_env_wrapper (0.00s)
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_02_command_wrapper (0.00s)
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_03_nohup_wrapper (0.00s)
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_04_timeout_wrapper (0.00s)
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_05_sudo_wrapper (0.00s)
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_06_nice_wrapper (0.00s)
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_07_time_keyword (0.00s)
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_08_xargs_fed_subcommand (0.00s)
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_09_eval_body (0.00s)
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_10_heredoc_script_body (0.00s)
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_11_same_scope_variable (0.00s)
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_12_literal_command_substitution (0.00s)
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_13_variable_carrying_a_force_flag (0.00s)
+    --- PASS: TestV11AdversarialScenarios/v11_scenario_14_no_false_positive_across_the_v1_1_vectors (0.00s)
+```
+
 ### Statement Coverage by Package
 
 Coverage from `go test ./... -cover`:
@@ -218,7 +242,7 @@ Coverage from `go test ./... -cover`:
 | `GoPushGuard` (CLI entrypoint) | 0.0% * |
 | `GoPushGuard/internal/adversarial` | 100.0% |
 | `GoPushGuard/internal/audit` | 72.7% |
-| `GoPushGuard/internal/detect` | 88.9% |
+| `GoPushGuard/internal/detect` | 89.8% |
 | `GoPushGuard/internal/hook` | 100.0% |
 | `GoPushGuard/internal/shell` | 95.5% |
 
@@ -259,7 +283,7 @@ GoPushGuard serves as a guardrail against accident and drift, not a security bou
 - [docs/bypass-notes.md](docs/bypass-notes.md) — Comprehensive record of bypass patterns tested, analyzed, and closed during development.
 - [docs/severity-rules.md](docs/severity-rules.md) — Detailed explanation of severity classifications, rule triggers, and protected branch policies.
 - [docs/audit-log.md](docs/audit-log.md) — Specification of the cryptographic hash chain log format, verification tool, mirror sink, and OS hardening.
-- [docs/adversarial-tests.md](docs/adversarial-tests.md) — Technical details of the 13 adversarial scenarios, reproduction commands, and testing methodology.
+- [docs/adversarial-tests.md](docs/adversarial-tests.md) — Technical details of the adversarial scenarios, reproduction commands, and testing methodology.
 
 ## License
 
