@@ -1,6 +1,8 @@
 # The planning artifacts are the project's internal working record and the public repository carries code, documents and README only.
 .planning/
 .agents
+.codex/
+AGENTS.md
 bin/
 *.exe
 .gopushguard/
